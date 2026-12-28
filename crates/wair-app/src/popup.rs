@@ -6,6 +6,8 @@
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::cell::RefCell;
 
 use rune::{
     Align, Cx, DisplayTarget, OverlayPlacement, El, Image, ImageCache, ImageLimits, OverlayHandle, Shadow, SurfaceFit, SystemMaterial,
@@ -25,6 +27,10 @@ const CARD_W: f32 = 352.0;
 const ART_W: f32 = 300.0;
 const SUCCESS_FOR: Duration = Duration::from_secs(5);
 const SHOWN_FOR: Duration = Duration::from_secs(12);
+/// An offer, the picker and a failure each wait as long as the case card.
+const OFFER_FOR: Duration = SHOWN_FOR;
+/// A connection attempt that never reports cannot hold the card forever.
+const CONNECTING_CAP: Duration = Duration::from_secs(45);
 const CONNECT_TAKES: Duration = Duration::from_millis(2200);
 const BATTERY_TICK: Duration = Duration::from_millis(2500);
 /// The overlay's handle, so the popup can hide itself and the tray can drive it.
@@ -475,7 +481,9 @@ fn schedule(s: &PopupState, tx: &mut Tx) {
     }
     if s.quick {
         tx.wake_after(Duration::from_millis(16));
-    } else if s.live && matches!(s.view, View::Connected | View::CaseOpen) && s.close_at.is_some() {
+    } else if s.live && s.close_at.is_some() {
+        // A timed card also polls a few times a second: for its deadline, clicks outside it,
+        // and the volume of a connected pair.
         tx.wake_after(Duration::from_millis(250));
     }
     let close = if s.dragging { Some(Instant::now() + Duration::from_millis(50)) } else { s.close_at };
@@ -493,6 +501,8 @@ fn connect(s: &mut PopupState, index: usize, tx: &mut Tx) {
         if let (Some(core), Some(d)) = (backend::get(), s.devices.get(index)) {
             core.connect(d.address);
         }
+        // Hold the card until the snapshots take over, however slow the attempt is.
+        s.close_at = Some(Instant::now() + CONNECTING_CAP);
         return;
     }
     s.connect_at = Some(Instant::now() + CONNECT_TAKES);
@@ -512,6 +522,10 @@ fn cancel(s: &mut PopupState) {
     s.auto_pending_until = None;
     s.connect_at = None;
     s.view = View::Offer;
+    if s.live {
+        // A cancelled attempt leaves the offer card for a fresh look.
+        s.close_at = Some(Instant::now() + OFFER_FOR);
+    }
     if let (true, Some(core)) = (s.live, backend::get()) {
         if let Some(d) = s.devices.get(s.active) { core.cancel_connect(d.address); }
         core.cancel_offer();
@@ -712,14 +726,18 @@ fn present_card(s: &mut PopupState, tx: &mut Tx, devices: Vec<Device>, view: Vie
     s.case_presentation = presentation;
     s.connect_at = None;
     s.tick_at = None;
-    // A finished connection and a case card close on their own; a Connected offer is then dismissed.
+    // Every card closes on its own. A finished connection keeps its five seconds, the offer, the
+    // picker and a failure wait as long as the case card, and a connection attempt that never
+    // reports gets a generous cap instead of lingering.
     if (view == View::Connected && was != View::Connected) || (matches!(view, View::CaseOpen | View::Batteries) && (fresh || was != view)) {
         s.close_at = Some(now + if view == View::Connected { SUCCESS_FOR } else { SHOWN_FOR });
-    } else if !matches!(view, View::Connected | View::CaseOpen | View::Batteries) {
-        s.close_at = None;
+    } else if !matches!(view, View::Connected | View::CaseOpen | View::Batteries) && (fresh || was != view) {
+        s.close_at = Some(now + if view == View::Connecting { CONNECTING_CAP } else { OFFER_FOR });
     }
     if fresh {
         s.epoch += 1;
+        // A new card must not inherit a press the previous one was tracking.
+        s.outside = OutsideClick::default();
         s.motion.target(true, tx);
     }
     tx.animated();
@@ -733,7 +751,60 @@ fn open_main(s: &mut PopupState, tx: &mut Tx) {
     dismiss(s, tx);
 }
 
-/// Runs the timers: connection result, live battery changes, and closing.
+// `poll` reads the pointer through the `probe_*` helpers. Production always asks Windows; tests pin
+// a synthetic press in `PINNED_PROBE` to stay deterministic without a real mouse.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct Probe {
+    button: Option<Button>,
+    at: Option<(i32, i32)>,
+    /// Whether the point sits over another application's window.
+    elsewhere: bool,
+    tray: Option<[i32; 4]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PINNED_PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn pinned_probe() -> Option<Probe> { PINNED_PROBE.with(|p| *p.borrow()) }
+
+fn probe_button() -> Option<Button> {
+    #[cfg(test)]
+    {
+        if let Some(p) = pinned_probe() { return p.button; }
+    }
+    pointer::pressed_button()
+}
+
+fn probe_at() -> Option<(i32, i32)> {
+    #[cfg(test)]
+    {
+        if let Some(p) = pinned_probe() { return p.at; }
+    }
+    pointer::position()
+}
+
+fn probe_elsewhere(at: (i32, i32)) -> bool {
+    #[cfg(test)]
+    {
+        if let Some(p) = pinned_probe() { return p.elsewhere; }
+    }
+    pointer::outside_window("wair-pods popup", at)
+}
+
+fn probe_tray() -> Option<[i32; 4]> {
+    #[cfg(test)]
+    {
+        if let Some(p) = pinned_probe() { return p.tray; }
+    }
+    let tray = crate::TRAY.get()?.lock().unwrap_or_else(|e| e.into_inner());
+    tray.as_ref()?.rect()
+}
+
+/// Runs the timers: connection result, live battery changes, outside clicks, and closing.
 pub fn poll(s: &mut PopupState, clock: f64, tx: &mut Tx) -> bool {
     let now = Instant::now();
     let mut changed = spinning(s);
@@ -746,21 +817,21 @@ pub fn poll(s: &mut PopupState, clock: f64, tx: &mut Tx) -> bool {
         // No attempt was reported (for example, a debounced lid event).
         s.auto_pending_until = None;
         s.view = View::Offer;
+        s.close_at = Some(now + OFFER_FOR);
         changed = true;
     }
     if s.pending.is_some_and(|until| now >= until) {
         s.pending = None;
         changed = true;
     }
-    if s.quick {
-        let button = pointer::pressed_button();
-        let pos = if button.is_some() && !s.outside.down && !s.dragging { pointer::position() } else { None };
+    // The tray's panel and automatic cards alike yield to a press outside them; a press on the
+    // tray icon is left to its activation instead.
+    if s.quick || (s.live && !s.shown.is_empty()) {
+        let button = probe_button();
+        let at = if button.is_some() && !s.outside.down && !s.dragging { probe_at() } else { None };
         if s.outside.should_close(now, button,
-            || pos.is_some_and(|at| pointer::outside_window("wair-pods popup", at)),
-            || {
-                let tray = crate::TRAY.get()?.lock().unwrap_or_else(|e| e.into_inner());
-                Some(tray_contains(tray.as_ref()?.rect()?, pos?))
-            },
+            || at.is_some_and(|at| probe_elsewhere(at)),
+            || Some(tray_contains(probe_tray()?, at?)),
         ) {
             dismiss(s, tx);
             return true;
@@ -1205,6 +1276,12 @@ pub const SCENES: &[Scene] = &[
 mod tests {
     use super::*;
 
+    fn pin_probe(button: Option<Button>, at: (i32, i32), elsewhere: bool, tray: Option<[i32; 4]>) {
+        PINNED_PROBE.with(|p| *p.borrow_mut() = Some(Probe { button, at: Some(at), elsewhere, tray }));
+    }
+
+    fn unpin_probe() { PINNED_PROBE.with(|p| *p.borrow_mut() = None); }
+
     #[test]
     fn manual_lid_cycle_never_promotes_a_windows_link_to_success() {
         let mut snap = crate::demo_state().snap;
@@ -1264,7 +1341,7 @@ mod tests {
             let devices = if view == View::Several { vec![pro3(), four()] } else { vec![pro3()] };
             present_card(&mut s, &mut tx, devices, view, 0, false);
             assert_eq!(s.view, view);
-            assert!(s.close_at.is_none());
+            assert!(s.close_at.is_some());
             poll(&mut s, 0.0, &mut tx);
             poll(&mut s, 0.1, &mut tx);
             hide_live_card(&mut s, &mut tx);
@@ -1575,5 +1652,77 @@ mod tests {
         poll(&mut s, 0.0, &mut tx);
         assert_eq!(s.view, View::Failed);
         assert!(s.close_at.is_none());
+    }
+
+    #[test]
+    fn auto_presented_cards_time_out_like_the_case_card() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        for view in [View::Offer, View::Several, View::Failed] {
+            let devices = if view == View::Several { vec![pro3(), four(), max()] } else { vec![pro3()] };
+            let before = Instant::now();
+            present_card(&mut s, &mut tx, devices, view, 0, false);
+            let deadline = s.close_at.unwrap();
+            assert!(deadline >= before + OFFER_FOR && deadline <= Instant::now() + OFFER_FOR);
+        }
+        // A refreshed card restarts its countdown; an update to the same card keeps it.
+        let failed = s.close_at.unwrap();
+        present_card(&mut s, &mut tx, vec![four()], View::Offer, 0, false);
+        let restarted = s.close_at.unwrap();
+        assert!(restarted > failed);
+        present_card(&mut s, &mut tx, vec![four()], View::Offer, 0, false);
+        assert_eq!(s.close_at, Some(restarted));
+        // A connection attempt that never reports gets a longer cap.
+        let before = Instant::now();
+        present_card(&mut s, &mut tx, vec![four()], View::Connecting, 0, false);
+        let cap = s.close_at.unwrap();
+        assert!(cap >= before + CONNECTING_CAP && cap <= Instant::now() + CONNECTING_CAP);
+        // And the countdown does close the card.
+        s.close_at = Some(Instant::now());
+        assert!(poll(&mut s, 0.0, &mut tx));
+        assert!(s.close_at.is_none() && s.shown.is_empty() && !s.motion.opening);
+    }
+
+    #[test]
+    fn an_outside_press_dismisses_a_live_card() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        present_card(&mut s, &mut tx, vec![pro3()], View::Offer, 0, false);
+        poll(&mut s, 0.0, &mut tx);
+        // A left press outside the card, with no tray bounds known: held, then released.
+        pin_probe(Some(Button::Left), (600, 300), true, None);
+        poll(&mut s, 0.1, &mut tx);
+        poll(&mut s, 0.2, &mut tx);
+        assert!(!s.shown.is_empty());
+        // The release arms the 80 ms fallback; jump past it.
+        pin_probe(None, (600, 300), true, None);
+        poll(&mut s, 0.3, &mut tx);
+        assert!(!s.shown.is_empty());
+        s.outside.fallback = Some(Instant::now());
+        assert!(poll(&mut s, 0.4, &mut tx));
+        assert!(s.close_at.is_none() && s.shown.is_empty() && !s.motion.opening);
+        unpin_probe();
+    }
+
+    #[test]
+    fn a_press_on_the_tray_icon_keeps_a_live_card() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        present_card(&mut s, &mut tx, vec![pro3()], View::Offer, 0, false);
+        poll(&mut s, 0.0, &mut tx);
+        let rect = [-60, 900, 24, 24];
+        // The press lands on the tray icon: its activation owns the click, so nothing is armed.
+        pin_probe(Some(Button::Left), (-55, 910), true, Some(rect));
+        poll(&mut s, 0.1, &mut tx);
+        assert!(s.close_at.is_some() && !s.shown.is_empty());
+        pin_probe(None, (-55, 910), true, Some(rect));
+        poll(&mut s, 0.2, &mut tx);
+        poll(&mut s, 0.3, &mut tx);
+        assert!(s.close_at.is_some() && !s.shown.is_empty());
+        // A later press off the icon closes the card at once.
+        pin_probe(Some(Button::Left), (600, 300), true, Some(rect));
+        assert!(poll(&mut s, 0.4, &mut tx));
+        assert!(s.close_at.is_none() && s.shown.is_empty());
+        unpin_probe();
     }
 }
