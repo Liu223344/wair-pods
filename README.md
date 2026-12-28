@@ -14,6 +14,8 @@
 
 </div>
 
+<p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
+
 > [!TIP]
 > **No Test Mode. No Secure Boot changes.** Most AirPods apps for Windows ask you to switch Windows into Test Mode to get all their features, which lowers your PC's security. wair-pods doesn't: you install it like any other app, and Secure Boot stays on. To our knowledge, wair-pods is the only AirPods app for Windows that gives you every feature this way.
 
