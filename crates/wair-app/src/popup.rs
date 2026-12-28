@@ -431,36 +431,48 @@ impl OutsideClick {
     }
 }
 
-/// The tray panel shares the overlay, but stays open until dismissed.
+/// The tray panel shares the overlay, but stays open until dismissed. A click puts away
+/// the card that is up, the panel included, and opens the panel only when nothing is.
 pub fn toggle() {
     let Some(h) = HANDLE.get() else { return };
     let click = pointer::position();
-    h.update(move |s, tx| {
-        if s.quick {
-            dismiss(s, tx);
-            return;
-        }
-        s.auto_pending_until = None;
-        s.quick = true;
-        s.hovering = false;
-        s.live = true;
-        s.preview = false;
-        s.active = 0;
-        s.view = View::Connected;
-        s.devices = s.attached.clone().into_iter().collect();
-        s.shown.clear();
-        s.connect_at = None;
-        s.tick_at = None;
-        s.close_at = None;
-        s.dragging = false;
-        s.outside = OutsideClick { down: pointer::pressed_button().is_some(), ..Default::default() };
-        s.volume = s.attached.as_ref().and_then(|_| wair_win::audio::master_volume(None).ok());
-        s.refresh = Some(Instant::now() + Duration::from_millis(250));
-        s.epoch += 1;
-        s.motion.move_to(true, click, tx);
-        tx.animated();
-        schedule(s, tx);
-    });
+    h.update(move |s, tx| tray_click(s, tx, click));
+}
+
+/// A live card is on screen or still arriving. One that is leaving has already given up
+/// what it showed, so it does not count.
+fn live_card_up(s: &PopupState) -> bool { s.live && !s.shown.is_empty() && s.motion.opening }
+
+/// What a click on the tray icon does.
+fn tray_click(s: &mut PopupState, tx: &mut Tx, click: Option<(i32, i32)>) {
+    // A live card (case batteries, a nearby pair) says more than the panel would, so the
+    // click closes it as its timer would, telling the core, rather than writing the offline
+    // card over it. The panel itself closes the same way it always did.
+    if s.quick || live_card_up(s) {
+        dismiss(s, tx);
+        return;
+    }
+    // Nothing is up, a card is on its way out, or a tray demo is showing: open the panel.
+    s.auto_pending_until = None;
+    s.quick = true;
+    s.hovering = false;
+    s.live = true;
+    s.preview = false;
+    s.active = 0;
+    s.view = View::Connected;
+    s.devices = s.attached.clone().into_iter().collect();
+    s.shown.clear();
+    s.connect_at = None;
+    s.tick_at = None;
+    s.close_at = None;
+    s.dragging = false;
+    s.outside = OutsideClick { down: pointer::pressed_button().is_some(), ..Default::default() };
+    s.volume = s.attached.as_ref().and_then(|_| wair_win::audio::master_volume(None).ok());
+    s.refresh = Some(Instant::now() + Duration::from_millis(250));
+    s.epoch += 1;
+    s.motion.move_to(true, click, tx);
+    tx.animated();
+    schedule(s, tx);
 }
 
 fn retry_busy(s: &PopupState) -> bool {
@@ -1724,5 +1736,52 @@ mod tests {
         assert!(poll(&mut s, 0.4, &mut tx));
         assert!(s.close_at.is_none() && s.shown.is_empty());
         unpin_probe();
+    }
+
+    #[test]
+    fn tray_click_closes_a_live_card_instead_of_replacing_it() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        present_card(&mut s, &mut tx, vec![pro3()], View::Offer, 0, false);
+        poll(&mut s, 0.0, &mut tx);
+        poll(&mut s, 0.36, &mut tx);
+        assert!(live_card_up(&s));
+        let epoch = s.epoch;
+        tray_click(&mut s, &mut tx, None);
+        assert!(!s.quick && s.shown.is_empty());
+        assert_eq!(s.view, View::Offer);
+        assert_eq!(s.epoch, epoch);
+        assert!(!s.motion.opening && s.motion.moving);
+        poll(&mut s, 0.5, &mut tx);
+        poll(&mut s, 0.7, &mut tx);
+        assert_eq!(s.motion.pose, Pose::CLOSED);
+        assert!(!s.motion.moving);
+    }
+
+    #[test]
+    fn tray_click_opens_the_panel_when_nothing_is_up() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        tray_click(&mut s, &mut tx, None);
+        assert!(s.quick && s.live && s.devices.is_empty());
+        assert_eq!(s.view, View::Connected);
+        assert!(s.motion.opening && s.motion.moving);
+        tray_click(&mut s, &mut tx, None);
+        assert!(!s.quick && !s.motion.opening);
+    }
+
+    #[test]
+    fn tray_click_over_a_leaving_card_or_a_demo_opens_the_panel() {
+        let mut s = PopupState::default();
+        let mut tx = Tx::default();
+        present_card(&mut s, &mut tx, vec![pro3()], View::Offer, 0, false);
+        hide_live_card(&mut s, &mut tx);
+        assert!(!live_card_up(&s));
+        tray_click(&mut s, &mut tx, None);
+        assert!(s.quick && s.motion.opening);
+        let mut s = PopupState::default();
+        start(&mut s, Demo::Nearby, &mut tx);
+        tray_click(&mut s, &mut tx, None);
+        assert!(s.quick && s.live && s.devices.is_empty());
     }
 }
