@@ -239,6 +239,10 @@ pub struct HeartOverlay {
     pub hide_when_no_reading: bool,
     /// Heart rate starts by itself when the AirPods attach while the overlay is on.
     pub auto_start: bool,
+    /// OLED burn-in guard: the readout walks a couple of points every `shift_minutes`.
+    pub shift_enabled: bool,
+    /// Minutes between the guard's moves, 1 to 60.
+    pub shift_minutes: i32,
 }
 
 impl HeartOverlay {
@@ -247,12 +251,15 @@ impl HeartOverlay {
     pub const MAX_SCALE: i32 = 300;
     pub const MIN_OPACITY: i32 = 20;
     pub const MAX_OPACITY: i32 = 100;
+    pub const MIN_SHIFT_MINUTES: i32 = 1;
+    pub const MAX_SHIFT_MINUTES: i32 = 60;
 
     /// Every field in its range; unknown names and colours fall back to the defaults.
     pub fn normalized(mut self) -> Self {
         let d = Self::default();
         self.scale = self.scale.clamp(Self::MIN_SCALE, Self::MAX_SCALE);
         self.opacity = self.opacity.clamp(Self::MIN_OPACITY, Self::MAX_OPACITY);
+        self.shift_minutes = self.shift_minutes.clamp(Self::MIN_SHIFT_MINUTES, Self::MAX_SHIFT_MINUTES);
         if !matches!(self.style.as_str(), "heartBpm" | "bpm" | "graph") {
             self.style = d.style;
         }
@@ -293,6 +300,8 @@ impl Default for HeartOverlay {
             background: true,
             hide_when_no_reading: false,
             auto_start: true,
+            shift_enabled: false,
+            shift_minutes: 5,
         }
     }
 }
@@ -513,6 +522,8 @@ impl Reader {
             background: self.bool(o, "background", d.background, at),
             hide_when_no_reading: self.bool(o, "hideWhenNoReading", d.hide_when_no_reading, at),
             auto_start: self.bool(o, "autoStart", d.auto_start, at),
+            shift_enabled: self.bool(o, "shiftEnabled", d.shift_enabled, at),
+            shift_minutes: int(self, "shiftMinutes", d.shift_minutes),
         };
         Some(h.normalized())
     }
@@ -898,6 +909,8 @@ fn heart_overlay_json(h: &HeartOverlay) -> Value {
         ("background".into(), h.background.into()),
         ("hideWhenNoReading".into(), h.hide_when_no_reading.into()),
         ("autoStart".into(), h.auto_start.into()),
+        ("shiftEnabled".into(), h.shift_enabled.into()),
+        ("shiftMinutes".into(), h.shift_minutes.into()),
     ]))
 }
 

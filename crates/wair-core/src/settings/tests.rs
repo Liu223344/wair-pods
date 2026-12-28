@@ -73,6 +73,20 @@ fn the_heart_overlay_round_trips_and_clamps() {
     assert_eq!(parse(&s.to_json()).0.heart_overlay, Some(h));
     let (s, _) = parse(r#"{"heartOverlay": {"corner": "middle"}}"#);
     assert_eq!(s.heart_overlay.unwrap().corner, "topRight");
+    // The OLED guard: off by default, five minutes; out-of-range minutes clamp, and it round-trips.
+    let (s, _) = parse(r#"{"heartOverlay": {"enabled": true}}"#);
+    let h = s.heart_overlay.clone().unwrap();
+    assert!(!h.shift_enabled);
+    assert_eq!(h.shift_minutes, 5);
+    assert_eq!(parse(&s.to_json()).0.heart_overlay, Some(h));
+    let (s, warnings) = parse(r#"{"heartOverlay": {"shiftEnabled": true, "shiftMinutes": 900}}"#);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let h = s.heart_overlay.clone().unwrap();
+    assert!(h.shift_enabled);
+    assert_eq!(h.shift_minutes, 60);
+    assert_eq!(parse(&s.to_json()).0.heart_overlay, Some(h));
+    let (s, _) = parse(r#"{"heartOverlay": {"shiftMinutes": 0}}"#);
+    assert_eq!(s.heart_overlay.unwrap().shift_minutes, 1);
 }
 
 #[test]

@@ -24,6 +24,9 @@ pub const MARGIN: f32 = 16.0;
 /// The beating heart's frame pace.
 const FRAME: Duration = Duration::from_millis(33);
 const FADE: Duration = Duration::from_millis(160);
+/// The OLED guard's walk around the resting spot, in points: one step per interval, so the same
+/// pixels never stay lit for long.
+const SHIFT: [(f32, f32); 4] = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
 
 pub static HANDLE: OnceLock<OverlayHandle<HeartState>> = OnceLock::new();
 
@@ -43,6 +46,9 @@ pub struct HeartState {
     placed: Option<Spot>,
     /// The screens weren't known yet: `poll` places it again.
     unplaced: bool,
+    /// The OLED guard's step in its walk, and when it last stepped.
+    shift_step: usize,
+    shifted_at: Instant,
 }
 
 /// Where the window goes: the screen, the place on it, the size in points, and the readout's lean.
@@ -66,6 +72,8 @@ impl Default for HeartState {
             dragged: None,
             placed: None,
             unplaced: false,
+            shift_step: 0,
+            shifted_at: Instant::now(),
         }
     }
 }
@@ -88,11 +96,13 @@ fn screen_at(displays: &[Display], p: (i32, i32)) -> Option<&Display> {
     displays.iter().min_by_key(|d| off(p.0, d.position.0, d.size.0).pow(2) + off(p.1, d.position.1, d.size.1).pow(2))
 }
 
-/// The window of `size` points on `d`, leaning by `lean`, and its origin in physical pixels.
-fn spot_on(d: &Display, lean: (f32, f32), size: (f32, f32)) -> (Spot, (i32, i32)) {
+/// The window of `size` points on `d`, leaning by `lean` and nudged by the OLED guard, and its
+/// origin in physical pixels. The nudge never pushes the window off its screen.
+fn spot_on(d: &Display, lean: (f32, f32), size: (f32, f32), nudge: (f32, f32)) -> (Spot, (i32, i32)) {
     let k = d.scale as f32;
     let [x, y, w, h] = bounds(d);
-    let at = (lean.0 * (w / k - size.0).max(0.0), lean.1 * (h / k - size.1).max(0.0));
+    let (room_x, room_y) = ((w / k - size.0).max(0.0), (h / k - size.1).max(0.0));
+    let at = ((lean.0 * room_x + nudge.0).clamp(0.0, room_x), (lean.1 * room_y + nudge.1).clamp(0.0, room_y));
     let spot = Spot {
         display: d.id.clone().map_or(DisplayTarget::Primary, DisplayTarget::Id),
         placement: OverlayPlacement::Rect { x: at.0, y: at.1, width: size.0, height: size.1 },
@@ -105,24 +115,24 @@ fn spot_on(d: &Display, lean: (f32, f32), size: (f32, f32)) -> (Spot, (i32, i32)
 /// How far along its free room something `len` long sits at `at`, 0 to 1.
 fn share(at: f32, room: f32, len: f32) -> f32 { if room > len { (at / (room - len)).clamp(0.0, 1.0) } else { 0.0 } }
 
-/// Where the settings put the window. A saved place always ends up whole on a screen. `None` while
-/// a saved place has no screens to go on yet.
-fn spot(cfg: &HeartOverlay, displays: &[Display]) -> Option<Spot> {
+/// Where the settings put the window, nudged by the OLED guard. A saved place always ends up
+/// whole on a screen. `None` while a saved place has no screens to go on yet.
+fn spot(cfg: &HeartOverlay, displays: &[Display], nudge: (f32, f32)) -> Option<Spot> {
     let size = window_size(cfg.scale);
     if let (Some(x), Some(y)) = (cfg.x, cfg.y) {
         let d = screen_at(displays, (x, y))?;
         let k = d.scale as f32;
         let [dx, dy, w, h] = bounds(d);
         let lean = (share(x as f32 - dx, w, size.0 * k), share(y as f32 - dy, h, size.1 * k));
-        return Some(spot_on(d, lean, size).0);
+        return Some(spot_on(d, lean, size, nudge).0);
     }
     let left = cfg.corner.ends_with("Left");
     let bottom = cfg.corner.starts_with("bottom");
     let placement = OverlayPlacement::Edge {
         edge: if bottom { ScreenEdge::Bottom } else { ScreenEdge::Top },
-        margin: MARGIN,
+        margin: (MARGIN + if bottom { -nudge.1 } else { nudge.1 }).max(0.0),
         align: if left { Align::Start } else { Align::End },
-        inset: MARGIN,
+        inset: (MARGIN + if left { nudge.0 } else { -nudge.0 }).max(0.0),
     };
     let lean = (if left { 0.0 } else { 1.0 }, if bottom { 1.0 } else { 0.0 });
     Some(Spot { display: DisplayTarget::Primary, placement, size, lean })
@@ -136,7 +146,7 @@ fn drag_spot(displays: &[Display], pointer: (i32, i32), grab: [f32; 2], pill: (f
     let [x, y, w, h] = bounds(d);
     let at = ((pointer.0 as f32 - x) / k - grab[0], (pointer.1 as f32 - y) / k - grab[1]);
     let lean = (share(at.0, w / k, pill.0), share(at.1, h / k, pill.1));
-    Some(spot_on(d, lean, size))
+    Some(spot_on(d, lean, size, (0.0, 0.0)))
 }
 
 /// Moves and sizes the window when that changed; whether the readout moved in it.
@@ -152,13 +162,18 @@ fn go(s: &mut HeartState, spot: Spot) -> bool {
     moved
 }
 
+/// The OLED guard's nudge for its current step; nothing while it is off.
+fn shift_of(s: &HeartState) -> (f32, f32) {
+    if s.cfg.shift_enabled { SHIFT[s.shift_step % SHIFT.len()] } else { (0.0, 0.0) }
+}
+
 /// Puts the window where the settings say, unless it is being dragged.
 fn place(s: &mut HeartState) -> bool {
     if s.dragged.is_some() {
         return false;
     }
     let displays = if s.cfg.x.is_some() && s.cfg.y.is_some() { rune::displays() } else { Vec::new() };
-    let found = spot(&s.cfg, &displays);
+    let found = spot(&s.cfg, &displays, shift_of(s));
     s.unplaced = found.is_none();
     found.is_some_and(|spot| go(s, spot))
 }
@@ -227,6 +242,11 @@ pub fn follow(snap: &Snapshot) {
         } else if !want && s.shown {
             h_fade(false);
         }
+        // The guard starts its count fresh when the readout appears or its settings change.
+        if s.shown != want || s.cfg.shift_enabled != cfg.shift_enabled || s.cfg.shift_minutes != cfg.shift_minutes {
+            s.shift_step = 0;
+            s.shifted_at = Instant::now();
+        }
         s.cfg = cfg;
         s.bpm = bpm;
         s.shown = want;
@@ -246,12 +266,27 @@ fn h_fade(show: bool) {
     }
 }
 
-/// Keeps the heart beating while shown, and places the window once the screens are known.
+/// Keeps the heart beating while shown, walks the OLED guard, and places the window once the
+/// screens are known.
 pub fn poll(s: &mut HeartState, _: f64, tx: &mut Tx) -> bool {
-    let moved = s.shown && s.unplaced && place(s);
+    let mut moved = s.shown && s.unplaced && place(s);
     let beating = s.shown && s.cfg.pulse && s.bpm.is_some() && s.cfg.style != "bpm";
-    if beating || s.shown && s.unplaced {
-        tx.wake_after(FRAME);
+    let mut wake = (beating || s.shown && s.unplaced).then_some(FRAME);
+    if s.shown && s.cfg.shift_enabled && s.dragged.is_none() {
+        let every = Duration::from_secs(u64::try_from(s.cfg.shift_minutes.max(1)).unwrap_or(1) * 60);
+        let waited = s.shifted_at.elapsed();
+        if waited >= every {
+            s.shift_step = (s.shift_step + 1) % SHIFT.len();
+            s.shifted_at = Instant::now();
+            moved |= place(s);
+            wake = Some(FRAME);
+        } else {
+            let left = every - waited;
+            wake = Some(wake.map_or(left, |w| w.min(left)));
+        }
+    }
+    if let Some(w) = wake {
+        tx.wake_after(w);
     }
     beating || moved
 }
@@ -359,7 +394,7 @@ mod tests {
 
     #[test]
     fn corners_sit_on_the_primary_screen() {
-        let of = |corner: &str| spot(&HeartOverlay { corner: corner.into(), ..HeartOverlay::default() }, &[]).unwrap();
+        let of = |corner: &str| spot(&HeartOverlay { corner: corner.into(), ..HeartOverlay::default() }, &[], (0.0, 0.0)).unwrap();
         let s = of("topRight");
         assert_eq!((s.display, s.size, s.lean), (DisplayTarget::Primary, WINDOW, (1.0, 0.0)));
         assert_eq!(s.placement, OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: MARGIN, align: Align::End, inset: MARGIN });
@@ -370,12 +405,12 @@ mod tests {
 
     #[test]
     fn a_saved_place_is_in_its_screens_points() {
-        let s = spot(&at(300, 150, 100), &screens()).unwrap();
+        let s = spot(&at(300, 150, 100), &screens(), (0.0, 0.0)).unwrap();
         assert_eq!(s.display, on(1));
         let [x, y, w, h] = rect(&s);
         assert!((x - 200.0).abs() < 0.01 && (y - 100.0).abs() < 0.01, "{x} {y}");
         assert_eq!((w, h), WINDOW);
-        let s = spot(&at(-1820, 50, 100), &screens()).unwrap();
+        let s = spot(&at(-1820, 50, 100), &screens(), (0.0, 0.0)).unwrap();
         assert_eq!(s.display, on(2));
         assert!((rect(&s)[0] - 100.0).abs() < 0.01);
     }
@@ -383,13 +418,13 @@ mod tests {
     #[test]
     fn it_stays_whole_on_a_screen() {
         // Grown at the right edge, and saved on a screen that is gone.
-        let s = spot(&at(2500, 1590, 300), &screens()).unwrap();
+        let s = spot(&at(2500, 1590, 300), &screens(), (0.0, 0.0)).unwrap();
         let [x, y, w, h] = rect(&s);
         assert!((x + w - 2560.0 / 1.5).abs() < 0.01 && (y + h - 1600.0 / 1.5).abs() < 0.01);
         assert_eq!(s.lean, (1.0, 1.0));
-        let s = spot(&at(-1820, 50, 100), &screens()[..1]).unwrap();
+        let s = spot(&at(-1820, 50, 100), &screens()[..1], (0.0, 0.0)).unwrap();
         assert_eq!((s.display.clone(), rect(&s)[0], s.lean.0), (on(1), 0.0, 0.0));
-        assert!(spot(&at(10, 10, 100), &[]).is_none(), "waits for the screens");
+        assert!(spot(&at(10, 10, 100), &[], (0.0, 0.0)).is_none(), "waits for the screens");
     }
 
     #[test]
@@ -403,7 +438,7 @@ mod tests {
             let pill_y = d.position.1 as f32 + (r[1] + s.lean.1 * (size.1 - pill.1) + grab[1]) * k;
             assert!((pill_x - pointer.0 as f32).abs() < 0.1 && (pill_y - pointer.1 as f32).abs() < 0.1, "{pointer:?}: {pill_x} {pill_y}");
             // What is saved comes back to the same place.
-            let again = spot(&at(origin.0, origin.1, 100), &screens()).unwrap();
+            let again = spot(&at(origin.0, origin.1, 100), &screens(), (0.0, 0.0)).unwrap();
             assert_eq!(again.display, s.display);
             assert!((rect(&again)[0] - r[0]).abs() < 1.0 && (rect(&again)[1] - r[1]).abs() < 1.0);
         }
@@ -416,5 +451,35 @@ mod tests {
         // Grabbed near its left end, the readout would hang over the right edge.
         let (s, _) = drag_spot(&screens(), (2400, 800), [20.0, 10.0], (150.0, 60.0), WINDOW).unwrap();
         assert_eq!(s.lean.0, 1.0);
+    }
+
+    #[test]
+    fn the_oled_guard_walks_the_corners_a_few_points() {
+        let cfg = HeartOverlay { corner: "topRight".into(), ..HeartOverlay::default() };
+        for (dx, dy) in SHIFT {
+            let s = spot(&cfg, &[], (dx, dy)).unwrap();
+            let OverlayPlacement::Edge { margin, inset, edge, align } = s.placement else { panic!("{:?}", s.placement) };
+            assert_eq!((edge, align), (ScreenEdge::Top, Align::End));
+            assert!((margin - (MARGIN + dy)).abs() < 0.01 && (inset - (MARGIN - dx)).abs() < 0.01, "{margin} {inset}");
+        }
+        let cfg = HeartOverlay { corner: "bottomLeft".into(), ..HeartOverlay::default() };
+        let s = spot(&cfg, &[], (2.0, 2.0)).unwrap();
+        let OverlayPlacement::Edge { margin, inset, .. } = s.placement else { panic!("{:?}", s.placement) };
+        assert!((margin - (MARGIN - 2.0)).abs() < 0.01 && (inset - (MARGIN + 2.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_oled_guard_never_pushes_a_saved_place_off_screen() {
+        // Resting in the bottom-right corner of the primary, every step stays whole on it.
+        for step in SHIFT {
+            let s = spot(&at(2500, 1590, 300), &screens(), step).unwrap();
+            let [x, y, w, h] = rect(&s);
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= 2560.0 / 1.5 + 0.01 && y + h <= 1600.0 / 1.5 + 0.01, "{x} {y} {w} {h}");
+        }
+        // A step moves it by the nudge when there is room.
+        let rest = spot(&at(300, 150, 100), &screens(), (0.0, 0.0)).unwrap();
+        let stepped = spot(&at(300, 150, 100), &screens(), (2.0, 2.0)).unwrap();
+        let (a, b) = (rect(&rest), rect(&stepped));
+        assert!((b[0] - a[0] - 2.0).abs() < 0.01 && (b[1] - a[1] - 2.0).abs() < 0.01);
     }
 }

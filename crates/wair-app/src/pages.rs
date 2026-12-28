@@ -1059,6 +1059,13 @@ fn heart_overlay_rows(h: &HeartOverlay) -> Vec<El> {
         rows.push(switch_row("overlay-move", &t("overlay.move"), Some(&t("overlay.moveDesc")), moving, move |s| {
             set_heart(s, move |h| h.locked = moving);
         }));
+        let shifting = h.shift_enabled;
+        rows.push(switch_row("overlay-shift", &t("overlay.shift"), Some(&t("overlay.shiftDesc")), shifting, move |s| {
+            set_heart(s, move |h| h.shift_enabled = !shifting);
+        }));
+        if shifting {
+            rows.push(overlay_shift_row(h.shift_minutes));
+        }
     }
     rows
 }
@@ -1087,6 +1094,22 @@ fn overlay_size_row(scale: i32) -> El {
                 }
             }))
             .child(slider_value(scale)))
+}
+
+/// How often the OLED guard moves the readout; it follows the slider and is stored when let go.
+fn overlay_shift_row(minutes: i32) -> El {
+    let range = Range { min: HeartOverlay::MIN_SHIFT_MINUTES, max: HeartOverlay::MAX_SHIFT_MINUTES, step: 1 };
+    let title = t("overlay.shiftInterval");
+    col().key("overlay-shift-row").w_full().px(16.0).py(12.0).gap(10.0)
+        .child(texts(&title, Some(&t("overlay.shiftIntervalDesc"))))
+        .child(row().w_full().gap(12.0).center_y()
+            .child(slider("overlay-shift-interval", &title, minutes, range, move |s: &mut State, v, done| {
+                s.snap.prefs.heart_overlay.shift_minutes = v;
+                if done {
+                    set_heart(s, move |h| h.shift_minutes = v);
+                }
+            }))
+            .child(label(&tf("overlay.shiftValue", &[("min", &minutes.to_string())]), 13.0, 600.0, ui::ink().alpha(0.7)).w(56.0).align(Align::End)))
 }
 
 /// The overlay's corner, two over two as on the screen; none is picked once it was dragged.
