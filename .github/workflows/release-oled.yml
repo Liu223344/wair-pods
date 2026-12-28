@@ -1,0 +1,59 @@
+name: Release OLED
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        required: true
+        default: 'v0.5.4-oled.1'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $sha = (Get-FileHash dist/wair-pods-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item dist/wair-pods-Setup.exe).Length
+          $notes = @"
+          ## wair-pods OLED 防烧屏版 · Windows x64
+
+          基于 wair-pods v0.5.4（含 Liu223344 的托盘快捷面板改进），新增 **OLED 防烧屏**：心率悬浮窗按用户设定间隔（1–60 分钟）轻微移动像素，防止长时间显示同一内容导致烧屏。设置页「心率悬浮窗」组内开关 + 间隔滑条，默认关闭。
+
+          Based on wair-pods v0.5.4 (with Liu223344's tray quick-controls), adding an OLED burn-in guard: the heart-rate overlay shifts a couple of pixels every N minutes (1-60, user-set). Toggle and interval slider under the heart-rate overlay settings; off by default.
+
+          - 源码 Source: $env:GITHUB_SHA (branch feature/oled-pixel-shift)
+          - 构建 Build: GitHub Actions windows-latest, CI run $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          - 未签名 Unsigned (community build)
+          - SHA-256: $sha
+          - Size: $size bytes
+
+          安装：下载 wair-pods-Setup.exe 运行向导即可，无需预装其他组件。
+          "@
+          gh release create $env:TAG dist/wair-pods-Setup.exe --title "$env:TAG (OLED pixel shift)" --notes $notes --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
