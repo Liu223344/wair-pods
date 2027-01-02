@@ -3,7 +3,7 @@
 //!
 //! Every packet after the handshake starts `04 00 04 00`, then a little-endian u16 opcode.
 
-use crate::device::{Battery, BatteryStatus, Change, DeviceState, EarStatus, HeartRateStatus, ListeningMode};
+use crate::device::{Battery, BatteryStatus, Change, DeviceState, EarStatus, HeadPose, HeartRateStatus, ListeningMode};
 use crate::models;
 use crate::settings::{Capabilities, ProximityKeys};
 
@@ -84,6 +84,21 @@ pub fn media_assist(record: &[u8], calls: bool, media: bool) -> Vec<u8> {
     p
 }
 
+/// LibrePods AACPManager.kt, createStartHeadTrackingPacket / createStopHeadTrackingPacket
+/// (standard pair, with the AAP header). See THIRD-PARTY-NOTICES.txt.
+pub const HEAD_TRACKING_START: [u8; 28] = [
+    0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x10, 0x00,
+    0x08, 0xA1, 0x02, 0x42, 0x0B, 0x08, 0x0E, 0x10, 0x02, 0x1A, 0x05, 0x01,
+    0x40, 0x9C, 0x00, 0x00,
+];
+
+/// AAP `0x17` command to stop streaming head-tracking orientation frames.
+pub const HEAD_TRACKING_STOP: [u8; 29] = [
+    0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x11, 0x00,
+    0x08, 0x7E, 0x10, 0x02, 0x42, 0x0B, 0x08, 0x4E, 0x10, 0x02, 0x1A, 0x05,
+    0x01, 0x00, 0x00, 0x00, 0x00,
+];
+
 pub fn heart_rate_stream(sequence: u8, service: u8, period_us: u32) -> Vec<u8> {
     let mut p = vec![
         0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x11, 0x00,
@@ -108,7 +123,7 @@ pub fn apply(p: &[u8], state: &mut DeviceState, now_ms: u64) -> Change {
     if !has_header(p) {
         return Change::NONE;
     }
-    match opcode(p) {
+    let change = match opcode(p) {
         0x04 if p.len() >= 7 => apply_battery(p, state),
         0x06 if p.len() >= 8 => apply_ear(p, state),
         // Bud role (apple-wireshark AACP dissector): 01 = left is primary, 02 = right is primary.
@@ -123,7 +138,11 @@ pub fn apply(p: &[u8], state: &mut DeviceState, now_ms: u64) -> Change {
             };
             changed | state.observe(capability_of(p[6], p[7]))
         }
-        0x17 => apply_heart_rate(p, state),
+        // Ignored heart samples are still heart packets, even when they cause no change.
+        0x17 => match parse_heart_rate(p) {
+            Some((bpm, confidence)) => apply_heart_rate(state, bpm, confidence),
+            None => apply_head_pose(p, state),
+        },
         0x1D if p.len() >= 12 => apply_device_info(p, state),
         0x4B if p.len() >= 10 => {
             if state.conversation_level == Some(p[9]) {
@@ -137,7 +156,11 @@ pub fn apply(p: &[u8], state: &mut DeviceState, now_ms: u64) -> Change {
             changed | state.observe(Capabilities(Capabilities::MEDIA_ASSIST))
         }
         _ => Change::NONE,
+    };
+    if change.contains(Change::EAR) || change.contains(Change::BATTERY) {
+        state.update_heart_guidance();
     }
+    change
 }
 
 /// Parses the 0x31 reply: count, then {type u16, length u16, key} entries. `None` if this is not a
@@ -255,7 +278,8 @@ pub fn apply_setting(p: &[u8], state: &mut DeviceState) -> Change {
             let b = state.set_hearing_aid_enabled(p[8]);
             if a | b { Change::SETTINGS } else { Change::NONE }
         }
-        MIC_SIDE | EAR_DETECTION | PRESS_SPEED | HOLD_DURATION | ONE_BUD_ANC | TONE_VOLUME | PERSONALIZED_VOLUME
+        ADAPTIVE_STRENGTH if value > 100 => Change::NONE,
+        ADAPTIVE_STRENGTH | MIC_SIDE | EAR_DETECTION | PRESS_SPEED | HOLD_DURATION | ONE_BUD_ANC | TONE_VOLUME | PERSONALIZED_VOLUME
         | CONVERSATION_AWARENESS | HEARING_ASSIST | ALLOW_OFF | STEM_MODES => {
             if state.set_setting(id, value) { Change::SETTINGS } else { Change::NONE }
         }
@@ -306,14 +330,42 @@ const MAX_PROTO_FIELDS: usize = 96;
 const MAX_PROTO_FIELD_NUMBER: u64 = 4096;
 const MAX_DEPTH: usize = 3;
 
-fn apply_heart_rate(p: &[u8], state: &mut DeviceState) -> Change {
-    let Some((bpm, confidence)) = parse_heart_rate(p) else { return Change::NONE };
+fn apply_head_pose(p: &[u8], state: &mut DeviceState) -> Change {
+    let Some(pose) = parse_head_pose(p) else { return Change::NONE };
+    state.head_pose = Some(pose);
+    Change::HEAD_POSE
+}
+
+/// Parses raw orientation axes (`o1`, `o2`, `o3` at offsets 43, 45, 47) from an AAP `0x17` motion
+/// frame into degrees. Keep the full sensor range until HeadPose::relative_to subtracts
+/// the neutral orientation, equivalent to subtracting the raw offsets before conversion.
+/// Pitch and yaw follow LibrePods HeadOrientation.kt (see THIRD-PARTY-NOTICES.txt).
+/// Only these two axes drive the OpenAL listener.
+pub fn parse_head_pose(p: &[u8]) -> Option<HeadPose> {
+    // LibrePods Packets.kt isHeadTrackingData: 0x17 also carries heart rate and other logs.
+    if p.len() <= 60 || !p.starts_with(&HEAD_TRACKING_START[..10]) || !matches!(&p[10..12], [0x44 | 0x45, 0]) {
+        return None;
+    }
+    let read_i16 = |off: usize| -> i16 { i16::from_le_bytes([p[off], p[off + 1]]) };
+    let o1 = f32::from(read_i16(43));
+    let o2 = f32::from(read_i16(45));
+    let o3 = f32::from(read_i16(47));
+    let pitch = (o2 + o3) / 2.0 / 32000.0 * 180.0;
+    let yaw = (o2 - o3) / 2.0 / 32000.0 * 180.0;
+    let roll = ((o1 / 32000.0) * 180.0).clamp(-90.0, 90.0);
+    Some(HeadPose { yaw, pitch, roll })
+}
+
+fn apply_heart_rate(state: &mut DeviceState, bpm: u8, confidence: u8) -> Change {
+    // Ignore delayed samples from the old stream after removal.
+    if !state.accepts_heart_sample() {
+        return state.observe(Capabilities(Capabilities::HEART_RATE));
+    }
+    state.heart_inferred = state.single_worn_ear();
     state.heart_rate_bpm = Some(bpm);
     state.heart_rate_confidence = confidence;
     state.heart_rate_available = true;
-    if state.heart_rate != HeartRateStatus::Off {
-        state.heart_rate = HeartRateStatus::Streaming;
-    }
+    state.heart_rate = HeartRateStatus::Streaming;
     Change::HEART_RATE | state.observe(Capabilities(Capabilities::HEART_RATE))
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "wair-cli"
+description = "Command line and stdio MCP server for the running super-airpods tray app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "../windows-resources.rs"
+
+[dependencies]
+rmcp = { version = "3.17.1", default-features = false, features = ["server", "macros", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
+wair-core = { path = "../wair-core" }
+wair-win = { path = "../wair-win" }

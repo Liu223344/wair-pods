@@ -61,7 +61,7 @@ fn resources() {
         "1 ICON \"{}\"\n1 24 \"{}\"\n{}",
         rc_path(&icon),
         rc_path(&manifest),
-        version_info("wair-pods", "wair-pods.exe")
+        version_info("super-airpods", "wair-pods.exe")
     );
     let rc_file = out.join("app.rc");
     let res = out.join("app.res");
@@ -97,12 +97,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "wair-pods"
+      VALUE "CompanyName", "super-airpods"
       VALUE "FileDescription", "{description}"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "{file_name}"
       VALUE "OriginalFilename", "{file_name}"
-      VALUE "ProductName", "wair-pods"
+      VALUE "ProductName", "super-airpods"
       VALUE "ProductVersion", "{version}"
     END
   END

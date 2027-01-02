@@ -4,6 +4,7 @@ description = "wair-pods' Windows service: radio takeover, WinUSB, USB/IP server
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+build = "../windows-resources.rs"
 
 [[bin]]
 name = "wair-service"

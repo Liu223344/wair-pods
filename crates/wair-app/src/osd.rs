@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use rune::{Color, Cx, El, Icon, LoopSpec, OverlayHandle, Shadow, Shape, Transition, Tx, col, el, icon, row};
 
+use crate::i18n::t;
 use crate::ui::{self, Pal, label};
 
 /// The overlay window; the card sits at its bottom centre.
@@ -158,14 +159,14 @@ fn scene(s: &mut OsdState, items: Vec<Item>) {
     s.since = Some(Instant::now() - SPIN_AFTER);
 }
 
-/// `--window "wair-pods osd" --scene <name>`.
+/// `--window "super-airpods osd" --scene <name>`.
 pub const SCENES: &[Scene] = &[
-    ("mode", |s| scene(s, vec![Item::new(&ui::NC_ADAPTIVE, "Adaptive", "Noise control", Tone::Mode)])),
-    ("pending", |s| scene(s, vec![Item::new(&ui::NC_ANC, "Noise Cancellation", "Noise control", Tone::Pending)])),
-    ("two", |s| scene(s, vec![
-        Item::new(&ui::NC_TRANSPARENCY, "Transparency", "Noise control", Tone::Mode),
-        Item::new(&ui::CONVERSATION, "Conversation awareness", "On", Tone::On),
+    ("mode", |state| scene(state, vec![Item::new(&ui::NC_ADAPTIVE, t("nc.adaptive"), t("nc.title"), Tone::Mode)])),
+    ("pending", |state| scene(state, vec![Item::new(&ui::NC_ANC, t("nc.noiseCancellation"), t("nc.title"), Tone::Pending)])),
+    ("two", |state| scene(state, vec![
+        Item::new(&ui::NC_TRANSPARENCY, t("nc.transparency"), t("nc.title"), Tone::Mode),
+        Item::new(&ui::CONVERSATION, t("features.conversation"), t("osd.on"), Tone::On),
     ])),
-    ("off", |s| scene(s, vec![Item::new(&ui::HANDS_FREE, "Hands-Free mode", "Off", Tone::Off)])),
-    ("fail", |s| scene(s, vec![Item::new(&ui::WARN16, "Noise Cancellation", "Noise Cancellation needs both AirPods in, or turn on \"Noise cancellation with one AirPod\".", Tone::Fail)])),
+    ("off", |state| scene(state, vec![Item::new(&ui::HANDS_FREE, t("hotkeys.handsFree"), t("osd.off"), Tone::Off)])),
+    ("fail", |state| scene(state, vec![Item::new(&ui::WARN16, t("nc.noiseCancellation"), t("nc.oneBudNote"), Tone::Fail)])),
 ];

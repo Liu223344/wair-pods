@@ -49,6 +49,7 @@ impl Platform for Guarded {
     fn open_aap(&self, a: u64) -> Result<Arc<dyn Transport>, u32> { self.windows.open_aap(a) }
     fn is_default_output(&self, a: u64) -> Option<bool> { self.windows.is_default_output(a) }
     fn disconnect_audio(&self, a: u64) -> io::Result<()> { self.windows.disconnect_audio(a) }
+    fn disconnect_device(&self, a: u64) -> io::Result<()> { self.windows.disconnect_device(a) }
     fn set_hands_free(&self, a: u64, enabled: bool, changing: &mut dyn FnMut()) -> io::Result<()> {
         if self.hands_free {
             return self.windows.set_hands_free(a, enabled, changing);
@@ -56,7 +57,10 @@ impl Platform for Guarded {
         log::info!("hands-free {}: would {} (pass --apply-hands-free)", wair_core::mac::format(a), if enabled { "enable" } else { "disable" });
         Ok(())
     }
-    fn hands_free_enabled(&self, a: u64) -> bool { self.windows.hands_free_enabled(a) }
+    fn hands_free_enabled(&self, a: u64) -> Option<bool> { self.windows.hands_free_enabled(a) }
+    fn audio_idle(&self, address: u64) -> bool { self.windows.audio_idle(address) }
+
+    fn safe_to_disable_hands_free(&self, a: u64) -> Option<bool> { self.windows.safe_to_disable_hands_free(a) }
     fn install_date(&self, a: u64) -> Option<u64> { self.windows.install_date(a) }
     fn has_entry_dated(&self, a: u64, date: u64) -> bool { self.windows.has_entry_dated(a, date) }
 }

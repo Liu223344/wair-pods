@@ -1,7 +1,4 @@
-//! The translations in `locales\<code>.json` (`{originalName, engName, labels}`), picked as the
-//! C# app picks them (`src/WPods/Ui/Localization.cs`): the chosen code, or for "system" the
-//! Windows display language; then the first file with the same language; then en-US; then any
-//! other English; then any file. Missing labels come from en-US.
+//! Locale selection and translation lookup for the app, CLI and MCP server.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -41,7 +38,6 @@ impl LocaleFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedLocale {
     pub code: String,
-    /// The file's labels with en-US's underneath.
     pub labels: HashMap<String, String>,
     pub rtl: bool,
 }
@@ -121,12 +117,16 @@ impl Locales {
     /// `choice` is "system" or a code; `system_language` is the Windows display language
     /// ("it-IT"), used for "system".
     pub fn resolve(&self, choice: &str, system_language: &str) -> ResolvedLocale {
-        let wanted = if choice == "system" { system_language } else { choice };
-        let (code, file) = self.pick(wanted);
+        let choice = choice.trim();
+        let wanted = if choice.is_empty() || choice.eq_ignore_ascii_case("system") { system_language } else { choice };
+        let wanted = wanted.replace('_', "-").to_ascii_lowercase();
+        let (code, file) = self.pick(&wanted);
         let mut labels = file.labels.clone();
-        if let Some((_, english)) = self.get(FALLBACK).filter(|_| !code.eq_ignore_ascii_case(FALLBACK)) {
-            for (k, v) in &english.labels {
-                labels.entry(k.clone()).or_insert_with(|| v.clone());
+        for fallback in [primary_locale(&wanted), Some(FALLBACK)].into_iter().flatten() {
+            if let Some((_, source)) = self.get(fallback).filter(|_| !code.eq_ignore_ascii_case(fallback)) {
+                for (key, value) in &source.labels {
+                    labels.entry(key.clone()).or_insert_with(|| value.clone());
+                }
             }
         }
         let rtl = RTL_LANGUAGES.iter().any(|l| subtag(code).eq_ignore_ascii_case(l));
@@ -136,7 +136,9 @@ impl Locales {
     fn pick(&self, wanted: &str) -> &(String, LocaleFile) {
         let first_with = |language: &str| self.files.iter().find(|(c, _)| subtag(c).eq_ignore_ascii_case(language));
         (!wanted.is_empty())
-            .then(|| self.get(wanted).or_else(|| first_with(subtag(wanted))))
+            .then(|| self.get(wanted)
+                .or_else(|| primary_locale(wanted).and_then(|primary| self.get(primary)))
+                .or_else(|| first_with(subtag(wanted))))
             .flatten()
             .or_else(|| self.get(FALLBACK))
             .or_else(|| first_with("en"))
@@ -145,6 +147,20 @@ impl Locales {
 }
 
 fn subtag(code: &str) -> &str { code.split_once('-').map_or(code, |(l, _)| l) }
+
+fn primary_locale(code: &str) -> Option<&'static str> {
+    let mut parts = code.split('-');
+    match parts.next()? {
+        "en" => Some("en-US"),
+        "es" => Some("es-ES"),
+        "fr" => Some("fr-FR"),
+        "zh" => match parts.next() {
+            Some("hant" | "tw" | "hk" | "mo") => Some("zh-TW"),
+            _ => Some("zh-CN"),
+        },
+        _ => None,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -180,6 +196,23 @@ mod tests {
         assert!(l.resolve("ar-SA", "").rtl);
         assert!(l.resolve("he-IL", "").rtl);
         assert!(!l.resolve("it-IT", "").rtl);
+    }
+
+    #[test]
+    fn regional_variants_keep_their_labels_and_fill_gaps_in_the_same_language() {
+        let locales = repo_locales();
+        for (choice, primary) in [
+            ("en", "en-US"), ("zh", "zh-CN"), ("zh-Hans", "zh-CN"), ("zh-Hant-HK", "zh-TW"), ("zh_HK", "zh-TW"),
+            ("ja", "ja-JP"), ("ko", "ko-KR"), ("de-AT", "de-DE"), ("fr", "fr-FR"), ("fr-CA", "fr-FR"),
+            ("es", "es-ES"), ("es-419", "es-ES"), ("it-CH", "it-IT"),
+        ] {
+            let resolved = locales.resolve("system", choice);
+            let source = &locales.get(primary).unwrap().1;
+            for key in ["cli.help.title", "mcp.instructions"] {
+                assert_eq!(resolved.text(key), source.labels[key], "{choice}: {key}");
+            }
+        }
+        assert_eq!(locales.resolve("fr-CA", "").code, "fr-CA");
     }
 
     #[test]

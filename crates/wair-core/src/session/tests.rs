@@ -229,6 +229,19 @@ fn the_service_ending_the_channel() {
 }
 
 #[test]
+fn adaptive_strength_writes_and_tracks_levels() {
+    let rig = Rig::start(airpods(), FakeStore::with("A3048", |_| {}));
+    rig.attached();
+    for level in [0, 43, 100] {
+        assert_eq!(rig.session.set_adaptive_strength(level), Ok(true));
+        assert_eq!(rig.session.state().adaptive_strength(), Some(level));
+        assert!(rig.pair.settings_written().contains(&(setting::ADAPTIVE_STRENGTH, level)));
+    }
+    assert!(matches!(rig.session.set_adaptive_strength(101), Err(CommandError::Invalid(_))));
+    assert_eq!(rig.session.state().adaptive_strength(), Some(100));
+}
+
+#[test]
 fn call_audio_and_unknown_messages() {
     let rig = Rig::start(airpods(), FakeStore::with("A3048", |_| {}));
     rig.attached();
@@ -310,6 +323,7 @@ fn commands_a_pair_cannot_take() {
     assert!(matches!(rig.session.set_allow_off(true), Err(CommandError::Unsupported(_))));
     assert!(matches!(rig.session.set_heart_rate(true), Err(CommandError::Unsupported(_))));
     assert!(matches!(rig.session.set_hearing_aid(true), Err(CommandError::Unsupported(_))));
+    assert!(matches!(rig.session.set_adaptive_strength(50), Err(CommandError::Unsupported(_))));
     assert!(matches!(rig.session.set_tone_volume(101), Err(CommandError::Invalid(_))));
     assert!(matches!(rig.session.set_press_speed(3), Err(CommandError::Invalid(_))));
     assert!(matches!(rig.session.set_hold_duration(3), Err(CommandError::Invalid(_))));
@@ -359,6 +373,43 @@ fn hearing_assist_follows_its_modes() {
 }
 
 #[test]
+fn removal_during_heart_setup_cancels_power_on() {
+    let rig = Rig::start(Box::new(|p| {
+        if p == aap::HEART_RATE_CONNECT_SERVICE_0 { vec![data(&packet(6, &[1, 2]))] }
+        else { airpods()(p) }
+    }), FakeStore::with("A3063", |_| {}));
+    rig.attached();
+    assert_eq!(rig.session.set_heart_rate(true), Ok(true));
+    eventually("paused before measurement", || rig.session.state().heart_rate == HeartRateStatus::Paused);
+    assert!(!rig.pair.written().contains(&aap::HEART_RATE_POWER_ON.to_vec()));
+    assert_eq!(rig.session.set_heart_rate(false), Ok(true));
+}
+
+#[test]
+fn no_readings_stop_both_services_and_retry_once_per_delay() {
+    let rig = Rig::start(airpods(), FakeStore::with("A3063", |_| {}));
+    rig.attached();
+    let starts = || rig.pair.written().iter().filter(|p| **p == aap::HEART_RATE_POWER_ON).count();
+    let stops = || rig.pair.written().iter().filter(|p| p.len() == 29 && p[25..] == [0; 4]).count();
+    assert_eq!(rig.session.set_heart_rate(true), Ok(true));
+    eventually("first idle interval", || stops() == 2);
+    assert_eq!(starts(), HEART_RATE_ATTEMPTS);
+    rig.pair.send(data(&heart_rate_frame(71, 0x90, 1)));
+    thread::sleep(FAST.ms(HEART_RATE_BACKOFF_MS / 3));
+    assert_eq!(rig.session.state().heart_rate, HeartRateStatus::NoReading);
+    assert_eq!(rig.session.state().heart_rate_bpm, None);
+    eventually("second idle interval", || stops() == 4);
+    assert_eq!(starts(), HEART_RATE_ATTEMPTS + 1);
+    rig.pair.send(data(&packet(6, &[0, 1])));
+    eventually("wear retries", || starts() == HEART_RATE_ATTEMPTS + 2);
+    rig.pair.send(data(&heart_rate_frame(74, 0x90, 1)));
+    eventually("streaming", || rig.session.state().heart_rate_bpm == Some(74));
+    assert_eq!(rig.session.set_heart_rate(true), Ok(true));
+    assert_eq!(rig.session.state().heart_rate, HeartRateStatus::Streaming);
+    assert_eq!(rig.session.set_heart_rate(false), Ok(true));
+}
+
+#[test]
 fn heart_rate_without_a_reading_gives_up() {
     // Heart rate ran in the session this one replaces, which also had batteries.
     let mut previous = DeviceState::new(Capabilities(0), Capabilities(0), PodSettings::default());
@@ -376,6 +427,9 @@ fn heart_rate_without_a_reading_gives_up() {
     assert_eq!(rig.session.set_heart_rate(false), Ok(true));
     assert_eq!(rig.session.state().heart_rate, HeartRateStatus::Off);
     let w = rig.pair.written();
+    for service in [aap::HEART_RATE_SERVICE, aap::HEART_RATE_LEGACY_SERVICE] {
+        assert!(w.iter().any(|p| p.get(13).is_some_and(|&seq| *p == aap::heart_rate_stream(seq, service, 1_000_000))));
+    }
     let stops: Vec<_> = w.iter().rev().take(2).collect();
     assert!(stops.iter().all(|p| p.len() == 29 && p[25..] == [0, 0, 0, 0]));
     assert_eq!((stops[1][19], stops[0][19]), (aap::HEART_RATE_SERVICE, aap::HEART_RATE_LEGACY_SERVICE));
@@ -408,6 +462,36 @@ fn a_stream_that_goes_quiet_is_requested_again() {
     assert_eq!(rig.session.set_heart_rate(false), Ok(true));
 }
 
+#[test]
+fn heart_pauses_only_when_both_are_out_and_resumes_on_either_ear() {
+    let rig = Rig::start(airpods(), FakeStore::with("A3063", |_| {}));
+    rig.attached();
+    let starts = || rig.pair.written().iter().filter(|p| **p == aap::HEART_RATE_POWER_ON).count();
+    let wear = |l, r| rig.pair.send(data(&packet(6, &[l, r])));
+    rig.pair.send(data(&packet(8, &[1])));
+    wear(0, 1);
+    assert_eq!(rig.session.set_heart_rate(true), Ok(true));
+    eventually("first start", || starts() == 1);
+    rig.pair.send(data(&heart_rate_frame(70, 0x90, 1)));
+    eventually("left", || rig.session.state().heart_inferred == Some(crate::device::HeartEar::Left));
+    wear(1, 2);
+    eventually("paused", || rig.session.state().heart_rate == HeartRateStatus::Paused);
+    rig.pair.send(data(&heart_rate_frame(71, 0x90, 1)));
+    std::thread::sleep(FAST.ms(HEART_RATE_FIRST_READING_MS * 2));
+    assert_eq!(starts(), 1);
+    assert_eq!(rig.session.state().heart_rate_bpm, None);
+    assert!(rig.pair.written().iter().rev().take(2).all(|p| p.len() == 29 && p[25..] == [0; 4]));
+    wear(1, 0);
+    eventually("resume", || starts() == 2);
+    rig.pair.send(data(&heart_rate_frame(72, 0x90, 1)));
+    eventually("right", || rig.session.state().heart_inferred == Some(crate::device::HeartEar::Right));
+    wear(1, 1);
+    eventually("paused again", || rig.session.state().heart_rate == HeartRateStatus::Paused);
+    assert_eq!(rig.session.set_heart_rate(false), Ok(true));
+    wear(0, 0);
+    assert_eq!(rig.session.state().heart_rate, HeartRateStatus::Off);
+}
+
 /// Issue #34: the switch is remembered and heart rate starts again on the next attach.
 #[test]
 fn the_heart_rate_switch_is_remembered() {
@@ -422,6 +506,24 @@ fn the_heart_rate_switch_is_remembered() {
     eventually("resumed", || rig.pair.written().contains(&aap::HEART_RATE_POWER_ON.to_vec()));
     assert_eq!(rig.session.set_heart_rate(false), Ok(true));
     assert!(!store.get().heart_rate);
+}
+
+#[test]
+fn closing_a_live_session_stops_both_streams_but_preserves_the_switch() {
+    let rig = Rig::start(airpods(), FakeStore::with("A3063", |_| {}));
+    rig.attached();
+    assert_eq!(rig.session.set_heart_rate(true), Ok(true));
+    eventually("both requests", || rig.pair.written().iter().any(|p| p.len() == 29 && p[19] == aap::HEART_RATE_LEGACY_SERVICE));
+    rig.pair.send(data(&heart_rate_frame(74, 0x90, 1)));
+    eventually("active", || rig.session.state().heart_rate == HeartRateStatus::Streaming);
+    rig.session.close();
+    let w = rig.pair.written();
+    let stops = &w[w.len() - 2..];
+    assert!(stops.iter().all(|p| p.len() == 29 && p[25..] == [0; 4]));
+    assert_eq!((stops[0][19], stops[1][19]), (aap::HEART_RATE_SERVICE, aap::HEART_RATE_LEGACY_SERVICE));
+    assert!(rig.store.get().heart_rate);
+    rig.session.close();
+    assert_eq!(rig.pair.written().len(), w.len());
 }
 
 #[test]
@@ -456,4 +558,45 @@ fn without_off_keeps_two_modes() {
     assert_eq!(without_off(StemModes(0x05)), StemModes(0x06));
     assert_eq!(without_off(StemModes(0x09)), StemModes(0x0C));
     assert_eq!(without_off(StemModes(0x0E)), StemModes(0x0E));
+}
+
+#[test]
+fn max_recovers_a_missed_notification_request_without_reopening_audio() {
+    for model in ["A2096", "A3184", "A3454"] {
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let reply: Reply = Box::new(move |m| {
+            if m == aap::HANDSHAKE {
+                vec![data(&packet(0x04, &[1, aap::component::HEADPHONE, 1, 78, 2, 1]))]
+            } else if m == aap::request_notifications(false)
+                && attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 1
+            {
+                vec![data(&set(setting::LISTENING_MODE, 2))]
+            } else { vec![] }
+        });
+        let rig = Rig::start(reply, FakeStore::with(model, |s| s.ear_detection = Some(false)));
+        eventually("report or timeout", || rig.session.state().initial_report_done() || rig.seen().iter().any(|e| matches!(e, Seen::Ended(_))));
+        assert!(rig.session.state().initial_report_done(), "{model}");
+        assert_eq!(rig.session.state().headphone_battery().percent, Some(78));
+        assert_eq!(rig.pair.written().iter().filter(|m| m.as_slice() == aap::HANDSHAKE).count(), 1);
+    }
+}
+
+#[test]
+fn max_battery_alone_does_not_confirm_control_or_retry_forever() {
+    let reply: Reply = Box::new(|m| {
+        if m == aap::HANDSHAKE || m.get(4) == Some(&0x0F) {
+            vec![data(&packet(0x04, &[1, aap::component::HEADPHONE, 1, 70, 2, 1]))]
+        } else { vec![] }
+    });
+    let rig = Rig::start(reply, FakeStore::with("A2096", |_| {}));
+    assert_eq!(rig.session.wait(), SessionEnd::NoInitialReport);
+    assert!(!rig.session.state().initial_report_done());
+    assert_eq!(rig.pair.written().iter().filter(|m| m.get(4) == Some(&0x0F)).count(), 2);
+}
+
+#[test]
+fn max_initial_settings_suppress_the_extra_request() {
+    let rig = Rig::start(airpods(), FakeStore::with("A3184", |_| {}));
+    rig.attached();
+    assert_eq!(rig.pair.written().iter().filter(|m| m.get(4) == Some(&0x0F)).count(), 1);
 }

@@ -29,6 +29,8 @@ use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, Wa
 
 use crate::wide;
 
+pub mod tray;
+
 /// Read and write data and attributes plus SYNCHRONIZE: exactly what the pipe's ACL grants
 /// interactive users. GENERIC_WRITE would also ask for FILE_APPEND_DATA (creating pipe
 /// instances) and be refused.
@@ -83,16 +85,21 @@ enum Io {
 
 /// The process ID of a running Windows service, `None` when it is not running or cannot be queried.
 pub fn service_process_id(service: &str) -> Option<u32> {
+    service_status(service).ok().map(|s| s.dwProcessId).filter(|&pid| pid != 0)
+}
+
+/// Preserve the SCM error for diagnosis; the pipe still verifies the server PID.
+pub(crate) fn service_status(service: &str) -> io::Result<SERVICE_STATUS_PROCESS> {
     let name = wide(service);
     // SAFETY: handles are checked and closed; the status buffer has the size given.
     unsafe {
         let scm = OpenSCManagerW(ptr::null(), ptr::null(), SC_MANAGER_CONNECT);
         if scm.is_null() {
-            return None;
+            return Err(io::Error::last_os_error());
         }
         let svc = OpenServiceW(scm, name.as_ptr(), SERVICE_QUERY_STATUS);
-        let pid = if svc.is_null() {
-            None
+        let result = if svc.is_null() {
+            Err(io::Error::last_os_error())
         } else {
             let mut status: SERVICE_STATUS_PROCESS = zeroed();
             let mut needed = 0;
@@ -103,11 +110,12 @@ pub fn service_process_id(service: &str) -> Option<u32> {
                 size_of::<SERVICE_STATUS_PROCESS>() as u32,
                 &mut needed,
             );
+            let status = if ok != 0 { Ok(status) } else { Err(io::Error::last_os_error()) };
             CloseServiceHandle(svc);
-            (ok != 0 && status.dwProcessId != 0).then_some(status.dwProcessId)
+            status
         };
         CloseServiceHandle(scm);
-        pid
+        result
     }
 }
 

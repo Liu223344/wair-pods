@@ -297,6 +297,8 @@ fn harness_with(tweak: impl FnOnce(&mut Deps), config: MicConfig) -> H {
         true,
     );
     assert!(out.opened.load(Ordering::SeqCst));
+    assert_eq!(out.devices(), [Out::Device(0, String::new(), false, false)], "clear the previous process's mic");
+    lock(&out.log).clear();
     H { p, host, out, clock, jitter }
 }
 
@@ -515,7 +517,7 @@ fn a_decoder_that_cannot_load_is_m1_until_the_next_session() {
 }
 
 #[test]
-fn start_is_resent_without_audio_then_gives_up_with_m5_until_audio_comes() {
+fn m5_schedules_recovery_but_late_audio_cancels_it() {
     let h = harness();
     let s = FakeSession::new(STEREO);
     h.attach(&s, &settings());
@@ -540,7 +542,7 @@ fn start_is_resent_without_audio_then_gives_up_with_m5_until_audio_comes() {
     h.advance(1);
     assert_eq!(h.status(), MicStatus::Problem);
     assert_eq!(h.p.fault_code(), Some("M5"));
-    assert_eq!(h.inner().lock().timer_due, None, "given up");
+    assert_eq!(h.inner().lock().timer_due, Some(h.clock.now_ms() + RECOVERY_DELAYS_MS[0]));
     assert_eq!(s.starts(), START_TRIES as usize);
     // Audio comes: Live, and the stall watch is back.
     h.audio(&[(0, &[10])]);
@@ -832,6 +834,22 @@ fn a_stage_swaps_in_at_a_frame_boundary() {
 }
 
 #[test]
+fn stale_detach_keeps_the_current_microphone_stage_and_buffered_audio() {
+    let h = harness_with(|_| {}, config("half", None));
+    let s = FakeSession::new(STEREO);
+    h.attach(&s, &settings());
+    h.host.wait_stage("half", StageLoad::Ready);
+    h.capture(CaptureState::Capturing);
+    h.audio(&[(0, &[10])]);
+    assert!(h.out.pcm().is_empty(), "the stage holds the first partial frame");
+    let devices = h.out.devices();
+    h.p.detached(PAIR + 1);
+    assert_eq!(h.out.devices(), devices);
+    h.audio(&[(180, &[10])]);
+    assert_eq!(h.out.pcm(), [(vec![pcm16(10, 0.5 * MAKE_UP_GAIN); FRAME], 0)]);
+}
+
+#[test]
 fn a_stage_that_fails_to_load_keeps_the_previous_one() {
     let h = harness_with(|_| {}, config("half", None));
     let s = FakeSession::new(STEREO);
@@ -933,4 +951,83 @@ fn the_real_decoder_loads_and_rejects_garbage_without_harm() {
     assert_ne!(h.status(), MicStatus::Problem);
     assert_eq!(h.p.fault_code(), None);
     assert!(h.out.pcm().iter().all(|(p, _)| p.len() <= PCM_CAPACITY));
+}
+
+#[test]
+fn m5_recovery_is_bounded_and_late_audio_still_works() {
+    let h = harness();
+    let s = FakeSession::new(STEREO);
+    h.attach(&s, &settings());
+    h.capture(CaptureState::Capturing);
+    h.advance(120_000);
+    assert_eq!(h.p.fault_code(), Some("M5"));
+    assert_eq!(s.starts(), START_TRIES as usize + RECOVERY_DELAYS_MS.len());
+    assert_eq!(s.stops(), RECOVERY_DELAYS_MS.len());
+    assert_eq!(h.inner().lock().timer_due, None);
+    h.audio(&[(0, &[10])]);
+    assert_eq!(h.status(), MicStatus::Live);
+    assert_eq!(h.p.fault_code(), None);
+}
+
+#[test]
+fn m6_reopens_voice_only_and_recovers_without_restarting_capture() {
+    let h = harness();
+    let s = FakeSession::new(NO_STEREO);
+    h.attach(&s, &hd());
+    h.capture(CaptureState::Capturing);
+    h.event(Event::VoiceLink(link(VoiceLinkState::Failed)));
+    h.advance(VOICE_NO_AUDIO_MS + RECOVERY_DELAYS_MS[0]);
+    assert_eq!((s.voice(false), s.voice(true), s.starts()), (1, 2, 0));
+    h.advance(50);
+    h.event(Event::VoiceLink(link(VoiceLinkState::Up)));
+    h.event(Event::VoiceData(&[10]));
+    assert_eq!(h.status(), MicStatus::Live);
+    assert_eq!(h.p.fault_code(), None);
+}
+
+#[test]
+fn stopping_capture_or_detaching_cancels_pending_recovery() {
+    for detach in [false,true] {
+        let h = harness();
+        let s = FakeSession::new(NO_STEREO);
+        h.attach(&s, &hd());
+        h.capture(CaptureState::Capturing);
+        h.advance(VOICE_NO_AUDIO_MS);
+        assert_eq!(h.p.fault_code(), Some("M6"));
+        if detach { h.p.detached(PAIR); } else { h.capture(CaptureState::Idle); }
+        h.advance(60_000);
+        assert_eq!(s.voice(true), 1);
+    }
+}
+
+#[test]
+fn disconnect_unplugs_the_virtual_input_and_reconnect_publishes_it_again() {
+    for (model, config) in [(STEREO, settings()), (NO_STEREO, hd())] {
+        let h = harness();
+        let s = FakeSession::new(model);
+        h.attach(&s, &config);
+        h.capture(CaptureState::Capturing);
+        h.p.detached(PAIR);
+        h.advance(60_000);
+        assert_eq!(h.out.devices().last(), Some(&Out::Device(0, String::new(), false, false)));
+        assert_eq!(h.status(), MicStatus::NotActive);
+        h.capture(CaptureState::Idle);
+        h.attach(&s, &config);
+        assert_eq!(h.out.devices().last(), Some(&Out::Device(PAIR, "Test Pods".into(), true, config.hd_voice)));
+    }
+}
+
+#[test]
+fn disconnect_cancels_pending_name_and_exit_unplugs_the_device() {
+    let h = harness();
+    let s = FakeSession::new(STEREO);
+    *lock(&s.name) = None;
+    h.attach(&s, &settings());
+    h.p.detached(PAIR);
+    h.advance(MIC_NAME_WAIT_MS + 1);
+    assert_eq!(h.out.devices(), [Out::Device(0, String::new(), false, false)]);
+    h.attach(&s, &settings());
+    h.advance(MIC_NAME_WAIT_MS);
+    drop(h.p);
+    assert_eq!(h.out.devices().last(), Some(&Out::Device(0, String::new(), false, false)));
 }

@@ -64,15 +64,49 @@ fn the_heart_overlay_round_trips_and_clamps() {
     assert!(warnings.is_empty(), "{warnings:?}");
     let h = s.heart_overlay.clone().unwrap();
     assert!(h.enabled && h.locked && h.auto_start);
-    assert_eq!((h.scale, h.opacity, h.style.as_str(), h.color.as_str(), h.x, h.y), (300, 20, "heartBpm", "#FF3B5C", Some(40), None));
+    assert_eq!((h.scale, h.opacity, h.style.as_str(), h.color.as_str(), h.x, h.y), (300, 20, "graph", "#FF3B5C", Some(40), None));
     assert_eq!(h.corner, "topRight", "files without a corner keep the top right");
+    assert!(h.always_on_top);
     assert_eq!(parse(&s.to_json()).0.heart_overlay, Some(h));
-    let (s, _) = parse(r#"{"heartOverlay": {"locked": false, "x": -1200, "y": 30, "corner": "bottomLeft", "scale": 10}}"#);
+    let (s, _) = parse(r#"{"heartOverlay": {"intervalSeconds": 10, "alwaysOnTop": false, "locked": false, "x": -1200, "y": 30, "corner": "bottomLeft", "scale": 10}}"#);
     let h = s.heart_overlay.clone().unwrap();
     assert_eq!((h.locked, h.x, h.y, h.corner.as_str(), h.scale), (false, Some(-1200), Some(30), "bottomLeft", 50));
     assert_eq!(parse(&s.to_json()).0.heart_overlay, Some(h));
+    assert!(!s.to_json().contains("intervalSeconds"));
+    assert!(!s.heart_overlay.unwrap().always_on_top);
     let (s, _) = parse(r#"{"heartOverlay": {"corner": "middle"}}"#);
     assert_eq!(s.heart_overlay.unwrap().corner, "topRight");
+}
+
+#[test]
+fn automatic_input_switching_requires_opt_in() {
+    let tmp = TempDir::new("auto-switch-input");
+    let path = tmp.0.join("overlay.json");
+    let (mut settings, _) = parse(FIXTURE);
+    assert_eq!(settings.ui.auto_switch_input, None);
+    for on in [true, false] {
+        settings.ui.auto_switch_input = Some(on);
+        write_atomic(&path, settings.to_json().as_bytes()).unwrap();
+        let (saved, warnings) = parse(&fs::read_to_string(&path).unwrap());
+        assert!(warnings.is_empty());
+        assert_eq!(saved.ui.auto_switch_input, Some(on));
+    }
+    let (invalid, warnings) = parse(r#"{"ui":{"autoSwitchInput":"true"}}"#);
+    assert_eq!(invalid.ui.auto_switch_input, None);
+    assert!(warnings.iter().any(|w| w.contains("autoSwitchInput")));
+}
+
+#[test]
+fn heart_ear_preference_round_trip() {
+    use crate::device::HeartEar;
+    let (mut s, _) = parse("{}");
+    assert_eq!(s.ui.heart_ear, HeartEar::Auto);
+    for ear in [HeartEar::Left, HeartEar::Right, HeartEar::Auto] {
+        s.ui.heart_ear = ear;
+        let saved = s.to_json();
+        assert_eq!(saved.contains("heartEarPreference"), ear != HeartEar::Auto);
+        assert_eq!(parse(&saved).0.ui.heart_ear, ear);
+    }
 }
 
 #[test]

@@ -34,6 +34,8 @@ impl Change {
     pub const INITIAL_REPORT: Change = Change(1 << 10);
     /// The stored stem press-and-hold cycle changed (written by the session itself).
     pub const STEM_MODES: Change = Change(1 << 11);
+    /// Head-tracking orientation sample updated (AAP 0x17).
+    pub const HEAD_POSE: Change = Change(1 << 12);
 
     pub fn contains(self, other: Change) -> bool { self.0 & other.0 == other.0 && other.0 != 0 }
     pub fn is_empty(self) -> bool { self.0 == 0 }
@@ -58,13 +60,23 @@ pub enum SessionStatus {
 }
 
 /// Listening mode (setting 0x0D), as its AAP value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum ListeningMode {
     Off = 1,
+    #[serde(alias = "anc", alias = "noise-cancellation", alias = "noisecancellation")]
     NoiseCancellation = 2,
     Transparency = 3,
     Adaptive = 4,
+}
+
+impl std::str::FromStr for ListeningMode {
+    type Err = serde_json::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        serde_json::from_value(value.to_ascii_lowercase().into())
+    }
 }
 
 impl ListeningMode {
@@ -108,12 +120,50 @@ impl Battery {
     pub const fn new(percent: Option<u8>, status: BatteryStatus) -> Self { Self { percent, status } }
 }
 
+/// Spatial audio mode selected in the UI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpatialMode {
+    #[default]
+    Off,
+    Fixed,
+    HeadTracked,
+}
+
+/// Relative head orientation parsed from AirPods motion frames (degrees).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeadPose {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub roll: f32,
+}
+
+impl HeadPose {
+    /// Subtracts a calibrated neutral pose so facing the laptop reads `(0, 0, 0)`.
+    pub fn relative_to(self, zero: HeadPose) -> HeadPose {
+        HeadPose {
+            yaw: (self.yaw - zero.yaw).clamp(-90.0, 90.0),
+            pitch: (self.pitch - zero.pitch).clamp(-90.0, 90.0),
+            roll: (self.roll - zero.roll).clamp(-90.0, 90.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HeartEar {
+    #[default]
+    Auto,
+    Left,
+    Right,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HeartRateStatus {
     #[default]
     Off,
     Starting,
     Streaming,
+    /// Both buds are confirmed out. Resume on wear without changing the saved switch.
+    Paused,
     /// No sensor reading after every start attempt.
     NoReading,
     /// A start packet could not be written.
@@ -167,10 +217,15 @@ pub struct DeviceState {
     /// Conversation-awareness level (0x4B byte 9).
     pub conversation_level: Option<u8>,
     pub heart_rate: HeartRateStatus,
+    /// Single-ear inference at the last sample. Never treat the primary bud as a sensor ID.
+    pub heart_inferred: Option<HeartEar>,
+    pub heart_suggestion: Option<HeartEar>,
     pub heart_rate_bpm: Option<u8>,
     pub heart_rate_confidence: u8,
     /// A heart-rate reading arrived at least once in this session.
     pub heart_rate_available: bool,
+    /// Latest head-tracking pose sample parsed from AAP `0x17` motion frames.
+    pub head_pose: Option<HeadPose>,
     /// The replaced session's state in an automatic re-attach, for display only.
     previous: Option<Box<DeviceState>>,
 }
@@ -203,9 +258,12 @@ impl DeviceState {
             secondary_ear: None,
             conversation_level: None,
             heart_rate: HeartRateStatus::Off,
+            heart_inferred: None,
+            heart_suggestion: None,
             heart_rate_bpm: None,
             heart_rate_confidence: 0,
             heart_rate_available: false,
+            head_pose: None,
             previous: None,
         }
     }
@@ -281,6 +339,13 @@ impl DeviceState {
     pub fn setting(&self, id: u8) -> Option<u8> { Some(self.raw(id)).filter(|&v| v != NOT_REPORTED) }
 
     pub fn listening_mode(&self) -> Option<ListeningMode> { ListeningMode::from_u8(self.raw(setting::LISTENING_MODE)) }
+
+    /// For display only. Never treat a previous session as a live report or a command.
+    pub fn pending_mode_hint(&self) -> Option<ListeningMode> {
+        if self.listening_mode().is_some() || self.initial_report_done() { return None; }
+        self.previous.as_ref().and_then(|s| s.listening_mode())
+            .or_else(|| self.remembered_settings.listening_mode.and_then(ListeningMode::from_u8))
+    }
     pub fn ear_detection(&self) -> Option<bool> { self.flag(setting::EAR_DETECTION) }
     pub fn conversation_awareness(&self) -> Option<bool> { self.flag(setting::CONVERSATION_AWARENESS) }
     pub fn personalized_volume(&self) -> Option<bool> { self.flag(setting::PERSONALIZED_VOLUME) }
@@ -302,6 +367,7 @@ impl DeviceState {
     pub fn press_speed(&self) -> Option<u8> { Some(self.raw(setting::PRESS_SPEED)).filter(|&v| v <= 2) }
     /// 0 Default, 1 Shorter, 2 Shortest.
     pub fn hold_duration(&self) -> Option<u8> { Some(self.raw(setting::HOLD_DURATION)).filter(|&v| v <= 2) }
+    pub fn adaptive_strength(&self) -> Option<u8> { self.setting(setting::ADAPTIVE_STRENGTH) }
     pub fn tone_volume(&self) -> Option<u8> { self.setting(setting::TONE_VOLUME).map(|v| v.min(100)) }
     pub fn hearing_aid_enrolled(&self) -> Option<bool> { self.flag(setting::HEARING_AID) }
     /// Hearing aid (0x2C enabled byte) and Hearing Assist (0x33) both on.
@@ -322,7 +388,44 @@ impl DeviceState {
     pub fn media_assist_calls(&self) -> Option<bool> { self.media_assist_on(crate::aap::MEDIA_ASSIST_CALLS_OFFSET) }
     pub fn media_assist_media(&self) -> Option<bool> { self.media_assist_on(crate::aap::MEDIA_ASSIST_MEDIA_OFFSET) }
 
-    /// Heart rate may be started: reported, or in the model's baseline.
+    /// Missing or transitional ear reports must not stop an active stream.
+    pub fn neither_worn(&self) -> bool {
+        use EarStatus::{OutOfEar, InCase, Disconnected};
+        let out = |ear| matches!(ear, Some(OutOfEar | InCase | Disconnected));
+        out(self.primary_ear) && out(self.secondary_ear)
+    }
+
+    /// Only a running acquisition may feed history or the overlay. A late packet
+    /// can arrive after a stop request or while the pair is out of the ears.
+    pub fn accepts_heart_sample(&self) -> bool {
+        matches!(self.heart_rate, HeartRateStatus::Starting | HeartRateStatus::Streaming) && !self.neither_worn()
+    }
+
+    pub fn single_worn_ear(&self) -> Option<HeartEar> {
+        use EarStatus::{InEar, OutOfEar, InCase, Disconnected};
+        match (self.left_ear()?, self.right_ear()?) {
+            (InEar, OutOfEar | InCase | Disconnected) => Some(HeartEar::Left),
+            (OutOfEar | InCase | Disconnected, InEar) => Some(HeartEar::Right),
+            _ => None,
+        }
+    }
+
+    /// Wearing guidance only. RTBuddy doesn't give us a verified ear selector.
+    pub(crate) fn update_heart_guidance(&mut self) {
+        use HeartEar::{Left, Right};
+        let single = self.single_worn_ear();
+        if single != self.heart_inferred { self.heart_inferred = None; }
+        if (self.left_ear(), self.right_ear()) != (Some(EarStatus::InEar), Some(EarStatus::InEar)) {
+            self.heart_suggestion = single;
+            return;
+        }
+        if let (Some(l), Some(r)) = (self.left_battery().percent, self.right_battery().percent) {
+            if l.abs_diff(r) > 10 || (self.heart_suggestion.is_none() && l != r) {
+                self.heart_suggestion = Some(if l > r { Left } else { Right });
+            }
+        }
+    }
+
     pub fn heart_rate_supported(&self) -> bool { self.capabilities.has(Capabilities::HEART_RATE) }
 
     /// Pod settings this session reported or wrote, the rest from `fallback`.

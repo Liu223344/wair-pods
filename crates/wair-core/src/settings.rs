@@ -117,6 +117,7 @@ impl Default for HostSettings {
 /// Interface preferences (`ui`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiPrefs {
+    pub heart_ear: crate::device::HeartEar,
     /// "light", "dark" or "auto".
     pub theme: String,
     pub use_accent: bool,
@@ -134,11 +135,14 @@ pub struct UiPrefs {
     /// Connect a pair whose case opens nearby while it is connected elsewhere (issue #55); ours
     /// only, `None` means off.
     pub connect_on_case_open: Option<bool>,
+    /// Use the attached pair's virtual microphone as the Windows input. Opt-in.
+    pub auto_switch_input: Option<bool>,
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
         Self {
+            heart_ear: Default::default(),
             theme: "auto".into(),
             use_accent: false,
             show_case_popup: None,
@@ -149,6 +153,7 @@ impl Default for UiPrefs {
             mixer_hide_disconnected: false,
             mixer_hide_disabled: false,
             connect_on_case_open: None,
+            auto_switch_input: None,
         }
     }
 }
@@ -216,6 +221,7 @@ pub struct HeartOverlay {
     pub enabled: bool,
     /// Clicks pass through. Unlocked, the readout can be dragged.
     pub locked: bool,
+    pub always_on_top: bool,
     /// Where it was dragged to, in physical pixels of the virtual screen; `None` is `corner`.
     pub x: Option<i32>,
     pub y: Option<i32>,
@@ -280,17 +286,18 @@ impl Default for HeartOverlay {
         Self {
             enabled: false,
             locked: true,
+            always_on_top: true,
             x: None,
             y: None,
             corner: "topRight".into(),
             scale: 100,
             opacity: 100,
-            style: "heartBpm".into(),
+            style: "graph".into(),
             color_mode: "fixed".into(),
             color: "#FF3B5C".into(),
             show_unit: true,
             pulse: true,
-            background: true,
+            background: false,
             hide_when_no_reading: false,
             auto_start: true,
         }
@@ -500,6 +507,7 @@ impl Reader {
         let h = HeartOverlay {
             enabled: self.bool(o, "enabled", d.enabled, at),
             locked: self.bool(o, "locked", d.locked, at),
+            always_on_top: self.bool(o, "alwaysOnTop", d.always_on_top, at),
             x: self.int(o, "x", at).and_then(|n| i32::try_from(n).ok()),
             y: self.int(o, "y", at).and_then(|n| i32::try_from(n).ok()),
             corner: self.string(o, "corner", &d.corner, at),
@@ -602,6 +610,11 @@ impl Reader {
         let d = UiPrefs::default();
         let Some(o) = v.and_then(Value::as_object) else { return d };
         UiPrefs {
+            heart_ear: match Self::opt_string(o, "heartEarPreference").as_deref() {
+                Some("left") => crate::device::HeartEar::Left,
+                Some("right") => crate::device::HeartEar::Right,
+                _ => crate::device::HeartEar::Auto,
+            },
             theme: self.string(o, "theme", &d.theme, "ui"),
             use_accent: self.bool(o, "useAccent", d.use_accent, "ui"),
             show_case_popup: self.opt_bool(o, "showCasePopup", "ui"),
@@ -612,6 +625,7 @@ impl Reader {
             mixer_hide_disconnected: self.bool(o, "mixerHideDisconnected", false, "ui"),
             mixer_hide_disabled: self.bool(o, "mixerHideDisabled", false, "ui"),
             connect_on_case_open: self.opt_bool(o, "connectOnCaseOpen", "ui"),
+            auto_switch_input: self.opt_bool(o, "autoSwitchInput", "ui"),
         }
     }
 
@@ -885,6 +899,7 @@ fn heart_overlay_json(h: &HeartOverlay) -> Value {
     Value::Object(Map::from_iter([
         ("enabled".into(), h.enabled.into()),
         ("locked".into(), h.locked.into()),
+        ("alwaysOnTop".into(), h.always_on_top.into()),
         ("x".into(), opt(h.x)),
         ("y".into(), opt(h.y)),
         ("corner".into(), h.corner.clone().into()),
@@ -914,8 +929,15 @@ fn ui_json(u: &UiPrefs) -> Value {
         ("mixerHideDisabled".into(), u.mixer_hide_disabled.into()),
     ]);
     // Ours only: written once set, so the C# app's files round-trip.
+    if u.heart_ear != crate::device::HeartEar::Auto {
+        let side = if u.heart_ear == crate::device::HeartEar::Left { "left" } else { "right" };
+        map.insert("heartEarPreference".into(), Value::from(side.to_string()));
+    }
     if let Some(on) = u.connect_on_case_open {
         map.insert("connectOnCaseOpen".into(), on.into());
+    }
+    if let Some(on) = u.auto_switch_input {
+        map.insert("autoSwitchInput".into(), on.into());
     }
     Value::Object(map)
 }
@@ -1066,6 +1088,26 @@ pub struct SettingsStore {
 impl SettingsStore {
     /// `%LOCALAPPDATA%\WPods`.
     pub fn default_dir() -> Option<PathBuf> { std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("WPods")) }
+
+    fn language_path() -> Option<PathBuf> { Some(Self::default_dir()?.join("Super-AirPods").join("language.txt")) }
+
+    pub fn preferred_language() -> Option<String> {
+        if let Ok(language) = fs::read_to_string(Self::language_path()?) {
+            let language = language.trim_start_matches('\u{FEFF}').trim();
+            if !language.is_empty() {
+                return Some(language.to_owned());
+            }
+        }
+        let text = fs::read_to_string(Self::default_dir()?.join("settings.json")).ok()?;
+        let settings: Value = serde_json::from_str(text.trim_start_matches('\u{FEFF}')).ok()?;
+        let language = settings.get("ui")?.get("language")?.as_str()?.trim();
+        (!language.is_empty()).then(|| language.to_owned())
+    }
+
+    pub fn save_language(language: &str) -> io::Result<()> {
+        let path = Self::language_path().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA"))?;
+        write_atomic(&path, language.as_bytes())
+    }
 
     /// `%USERPROFILE%\.wpods\device_settings.jsonl`, the first versions' settings.
     pub fn legacy_file() -> Option<PathBuf> {

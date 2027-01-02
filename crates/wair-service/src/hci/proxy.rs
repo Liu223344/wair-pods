@@ -814,7 +814,8 @@ impl HciProxy {
         false
     }
 
-    /// Closes the channel for the app, disconnecting it at the AirPods if the link is still up.
+    /// Closes the channel for the app, stopping any active mic stream before disconnecting
+    /// it at the AirPods so an app exit or crash does not destabilize the audio link.
     pub fn close(&self, ch: &Arc<AapChannel>) {
         let mut st = self.lock();
         let State { links, core } = &mut *st;
@@ -827,8 +828,19 @@ impl HciProxy {
         if !link.has_aap(ch) {
             return;
         }
-        if ch.remote_cid() != 0 {
-            core.signal(link, None, 0x06, &cids(ch.remote_cid(), ch.local_cid), 0);
+        let remote_cid = ch.remote_cid();
+        if remote_cid != 0 {
+            if ch.is_open() && (link.mic_streaming || link.mic_reported) {
+                let now = core.now();
+                core.send_l2cap(link.handle, remote_cid, &STOP_MICROPHONE);
+                link.mic_streaming = false;
+                link.mic_changed_at = now;
+                link.mic_stop_sent_at = now;
+                // Closing AAP discards the mic-off notification that normally triggers recovery.
+                if link.mic_reported { core.restart_a2dp_after_mic(link); }
+                log::info!(target: "aap", "{:012X}: mic STOP before closing channel 0x{:04X}", link.address, ch.local_cid);
+            }
+            core.signal(link, None, 0x06, &cids(remote_cid, ch.local_cid), 0);
         }
         log::info!(target: "aap", "{:012X}: channel 0x{:04X} closed by the app", link.address, ch.local_cid);
         drop_channel(link, ch);
@@ -1061,7 +1073,13 @@ impl State {
                 let id = core.serial();
                 let mut link = Link::new(id, handle, address, false);
                 log::info!(target: "hci", "ACL link 0x{handle:03X} to {address:012X}");
+                // HCI Connection Complete can already report link-level encryption.
+                // In that case there may never be a separate Encryption Change event.
+                link.encrypted = e[12] == 0x01;
                 core.prepare_decline(&mut link);
+                if link.encrypted {
+                    core.connect_decline(&mut link);
+                }
                 links.insert(handle, link);
             }
             0x3E if e.len() >= 6 && matches!(e[2], 0x01 | 0x0A | 0x29) && e[3] == 0 => {
@@ -2697,6 +2715,58 @@ mod tests {
 
     const MIC_START: [u8; 12] = [0x04, 0x00, 0x04, 0x00, 0x58, 0x00, 0x00, 0x00, 0x09, 0x00, 0x03, 0x01];
 
+    fn connection_complete(encryption: u8) -> [u8; 11] {
+        let [lo, hi] = HANDLE.to_le_bytes();
+        let [a, b, c, d, e, f] = ADDR;
+        [0, lo, hi, a, b, c, d, e, f, 1, encryption]
+    }
+
+    #[test]
+    fn connection_complete_already_encrypted_allows_aap_without_a_change_event() {
+        let rig = Rig::new();
+        let params = connection_complete(1);
+        rig.feed_event(0x03, &params);
+        assert_eq!(rig.windows_events(), [event(0x03, &params)]);
+        rig.open_aap();
+        rig.encrypt();
+        let [lo, hi] = HANDLE.to_le_bytes();
+        rig.feed_event(0x59, &[0, lo, hi, 2, 16]);
+        assert!(rig.sent().is_empty(), "no duplicate connect after another encryption event");
+        assert_eq!(rig.proxy.begin_open(ADDRESS).err(), Some(error::BUSY));
+    }
+
+    #[test]
+    fn connection_complete_already_encrypted_starts_configured_hands_free_once() {
+        let rig = Rig::new();
+        rig.airpods_with_hands_free_off();
+        rig.feed_event(0x03, &connection_complete(1));
+        assert_eq!(rig.sent_signals(), [(0x02, 0xC0, vec![0x03, 0x00, 0x40, 0x7F])]);
+        rig.encrypt();
+        assert!(rig.sent().is_empty());
+        rig.open_aap();
+    }
+
+    #[test]
+    fn connection_complete_requires_a_successful_acl_and_explicit_encryption() {
+        let rig = Rig::new();
+        let mut params = connection_complete(1);
+        rig.feed_event(0x03, &params[..10]);
+        params[9] = 0; // SCO
+        rig.feed_event(0x03, &params);
+        params[9] = 1;
+        params[0] = 4; // failed
+        rig.feed_event(0x03, &params);
+        assert_eq!(rig.proxy.begin_open(ADDRESS).err(), Some(error::NOT_CONNECTED));
+        for value in [0, 2, 0xFF] {
+            rig.feed_event(0x03, &connection_complete(value));
+            rig.proxy.begin_open(ADDRESS).unwrap();
+            assert!(rig.sent().is_empty());
+            rig.encrypt();
+            assert_eq!(rig.sent_signals().len(), 1);
+            rig.disconnect(HANDLE);
+        }
+    }
+
     #[test]
     fn aap_channel_opens_with_l2cap_connect_and_configure() {
         let rig = Rig::new();
@@ -3068,6 +3138,39 @@ mod tests {
         c.extend_from_slice(&handle.to_le_bytes());
         c.extend_from_slice(&[0; 15]);
         c
+    }
+
+    #[test]
+    fn closing_aap_stops_streaming_mic_before_disconnect_and_is_idempotent() {
+        let rig = Rig::new();
+        rig.connect();
+        rig.encrypt();
+        let ch = rig.open_aap();
+        assert!(rig.proxy.send(&ch, &MIC_START));
+        rig.sent();
+        rig.proxy.close(&ch);
+        let sent = rig.sent();
+        assert_eq!(sent.len(), 2, "expected STOP_MICROPHONE then L2CAP Disconnection Request");
+        assert_eq!(sent[0], (HANDLE, REMOTE, STOP_MICROPHONE.to_vec()));
+        assert_eq!(sent[1].0, HANDLE);
+        assert_eq!(sent[1].1, 0x0001);
+        assert_eq!(sent[1].2[0], 0x06);
+        // Closing again must not emit duplicate disconnect signaling.
+        rig.proxy.close(&ch);
+        assert!(rig.sent().is_empty());
+    }
+
+    #[test]
+    fn close_during_configuration_disconnects() {
+        let rig = Rig::new();
+        rig.connect();
+        rig.encrypt();
+        let ch = rig.proxy.begin_open(ADDRESS).unwrap();
+        rig.sent();
+        rig.signal_in(0x03, 0xC0, &[0x41, 0, 0x40, 0x7F, 0, 0, 0, 0]);
+        rig.sent();
+        rig.proxy.close(&ch);
+        assert_eq!(rig.sent_signals(), [(0x06, 0xC2, vec![0x41, 0, 0x40, 0x7F])]);
     }
 
     #[test]

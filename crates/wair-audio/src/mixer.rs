@@ -15,21 +15,26 @@
 mod book;
 mod endpoints;
 mod engine;
+mod eq;
 mod fifo;
 mod format;
 mod loopback;
+mod spatial;
 
 use std::collections::HashSet;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread;
 
+use wair_core::device::HeadPose;
 use wair_core::profile::Profile;
 use wair_core::settings::MixerConfig;
+use windows::Win32::Media::Audio::ERole;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::core::{GUID, HRESULT, Result};
 
 pub use loopback::{LOOPBACK_RATE, Loopback};
+pub use spatial::SpatialStatus;
 
 pub(crate) use engine::use_performance_cores;
 
@@ -42,6 +47,15 @@ pub(crate) fn ensure_mta() -> Result<()> {
     static MTA: OnceLock<HRESULT> = OnceLock::new();
     // SAFETY: no arguments besides the cookie, which is kept forever.
     MTA.get_or_init(|| unsafe { CoIncrementMTAUsage() }.map_or_else(|e| e.code(), |_| HRESULT(0))).ok()
+}
+
+/// Changes reported by the mixer. Device-list changes are coalesced on its worker, while
+/// default-input and endpoint notifications keep their Windows order.
+pub enum MixerEvent {
+    DevicesChanged,
+    SpatialChanged,
+    DefaultInputChanged { role: ERole, endpoint: Option<String> },
+    EndpointState { endpoint: String, active: bool },
 }
 
 /// An endpoint's direction.
@@ -130,7 +144,7 @@ struct Shared {
     refresh: Mutex<RefreshFlags>,
     pairs: Arc<dyn PairSource>,
     engine: Option<Arc<EngineShared>>,
-    changed: Box<dyn Fn() + Send + Sync>,
+    changed: Box<dyn Fn(MixerEvent) + Send + Sync>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -168,7 +182,7 @@ impl Shared {
                 f.pending = false;
             }
             if self.enumerate() {
-                (self.changed)();
+                (self.changed)(MixerEvent::DevicesChanged);
             }
         }
     }
@@ -194,24 +208,34 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// `changed` runs on a worker thread when the device list or the settings changed; `mic`:
-    /// the mic pipeline, `None` to capture WPods' mic through Windows like any endpoint.
+    /// `changed` receives device-list changes on a worker, spatial status changes on the engine
+    /// thread, and ordered capture notifications directly from Windows. It must only hand work
+    /// off. `mic`: the mic pipeline, `None` to capture WPods' mic through Windows like any endpoint.
     pub fn new(
         settings: Arc<dyn MixerSettings>,
         pairs: Arc<dyn PairSource>,
         mic: Option<Arc<dyn MicFeed>>,
-        changed: impl Fn() + Send + Sync + 'static,
+        changed: impl Fn(MixerEvent) + Send + Sync + 'static,
     ) -> Self {
         let shared = Arc::new_cyclic(|weak: &Weak<Shared>| {
             let w = weak.clone();
-            // Endpoint notification thread or engine thread: never blocks, so the list is
-            // refreshed on a worker. A source gone for good shows as missing in the next list.
+            // Endpoint notification thread or engine thread: never block it. List changes refresh
+            // on a worker; input notifications keep their Windows order for the audio feed.
             let callback = Box::new(move |event: EngineEvent| {
-                if let EngineEvent::SourceGone(id) = event {
-                    log::info!("mixer: source gone: {id}");
-                }
-                if let Some(s) = w.upgrade() {
-                    s.refresh();
+                let Some(s) = w.upgrade() else { return };
+                match event {
+                    EngineEvent::DevicesChanged => s.refresh(),
+                    EngineEvent::SpatialChanged => (s.changed)(MixerEvent::SpatialChanged),
+                    EngineEvent::SourceGone(id) => {
+                        log::info!("mixer: source gone: {id}");
+                        s.refresh();
+                    }
+                    EngineEvent::DefaultInputChanged { role, endpoint } => {
+                        (s.changed)(MixerEvent::DefaultInputChanged { role, endpoint: endpoint.map(str::to_owned) });
+                    }
+                    EngineEvent::EndpointState { endpoint, active } => {
+                        (s.changed)(MixerEvent::EndpointState { endpoint: endpoint.to_owned(), active });
+                    }
                 }
             });
             let engine = match EngineShared::init(callback, pairs.clone(), mic.clone()) {
@@ -234,8 +258,27 @@ impl Mixer {
         Self { shared }
     }
 
+    pub fn eq(&self) -> [i32; 3] {
+        self.shared.engine.as_ref().map_or([0; 3], |e| e.eq())
+    }
+
+    pub fn set_eq(&self, gains: [i32; 3]) {
+        if let Some(e) = &self.shared.engine { e.set_eq(gains); }
+    }
+
     /// Whether the engine runs (else only the list and the settings work).
     pub fn available(&self) -> bool { self.shared.engine.is_some() }
+
+    /// None bypasses OpenAL. A neutral listener gives fixed stereo speakers.
+    pub fn set_spatial_pose(&self, pose: Option<HeadPose>) {
+        if let Some(engine) = &self.shared.engine {
+            engine.set_spatial_pose(pose);
+        }
+    }
+
+    pub fn spatial_status(&self) -> SpatialStatus {
+        self.shared.engine.as_ref().map_or(SpatialStatus::Failed, |e| e.spatial_status())
+    }
 
     /// Inputs first, then outputs; in each, active endpoints first, then by name.
     pub fn devices(&self) -> Arc<[MixerDevice]> { lock(&self.shared.book).devices() }
@@ -312,8 +355,10 @@ mod tests {
     fn live_mixer_lists_endpoints() {
         let lists = Arc::new(AtomicUsize::new(0));
         let l = lists.clone();
-        let mixer = Mixer::new(Arc::new(Memory::default()), Arc::new(NoPairs), None, move || {
-            l.fetch_add(1, Ordering::SeqCst);
+        let mixer = Mixer::new(Arc::new(Memory::default()), Arc::new(NoPairs), None, move |event| {
+            if matches!(event, MixerEvent::DevicesChanged) {
+                l.fetch_add(1, Ordering::SeqCst);
+            }
         });
         let deadline = Instant::now() + Duration::from_secs(10);
         while lists.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {

@@ -23,13 +23,14 @@ use wair_audio::codec::voice_encoder::{self, OpenLoopback};
 use wair_audio::media::ducker::ConversationDucker;
 use wair_audio::media::ear_pause::EarPause;
 use wair_audio::media::keep_alive::{LowLatencyKeepAlive, PlaySound};
-use wair_audio::mixer::{MicFeed, Mixer, PairSource};
+use wair_audio::mixer::{MicFeed, Mixer, MixerEvent, PairSource};
 use wair_audio::pipeline::{MicHost, MicPipeline, MicSession, MicSlot, MicStatus, StageLoad};
 use wair_audio::virtual_mic::{MicPipe, VirtualMic};
-use wair_core::device::Change;
-use wair_core::session::Event;
+use wair_core::device::{Change, HeadPose, SpatialMode};
+use wair_core::session::{Event, Session};
 use wair_core::settings::{HostSettings, MicConfig};
 use wair_win::bluetooth::ContainerGuid;
+use wair_win::default_input::DefaultInput;
 use wair_win::pipe::Pipe;
 
 use crate::backend::{self, Toast};
@@ -40,7 +41,13 @@ enum Feed {
     Detached(u64),
     /// An event of the attached session that ear pause, ducking or the mic pipeline reads.
     Changed(u64, Change),
+    SpatialPose(u64),
+    SpatialMode(Arc<Session>, SpatialMode),
     PairsChanged,
+    /// Windows refreshed the endpoints or the attached pair gained/lost its virtual mic.
+    InputsChanged,
+    /// An ordered Windows input notification from the mixer.
+    Mixer(MixerEvent),
     /// Limited mode: the pair Windows has linked, with no session.
     Linked(Option<u64>),
     /// The core's runtime is up: feeds a session that attached before it was.
@@ -50,6 +57,15 @@ enum Feed {
     /// A toast the pipeline asked for from under its lock.
     Toast(Toast, u64),
     Stop,
+}
+
+struct Attached {
+    address: u64,
+    input: Option<DefaultInput>,
+}
+
+fn auto_switch_input() -> bool {
+    backend::get().is_some_and(|core| core.profile().lock().settings.ui.auto_switch_input == Some(true))
 }
 
 /// The changes ear pause and ducking act on.
@@ -110,6 +126,9 @@ struct MicReports {
 impl MicHost for MicReports {
     fn status_changed(&self, status: MicStatus) {
         let mut seen = lock(&self.seen);
+        if (seen.status == Some(MicStatus::Unsupported)) != (status == MicStatus::Unsupported) {
+            let _ = self.tx.send(Feed::InputsChanged);
+        }
         // Entering Problem while an app captures toasts the fault code, which only the pipeline
         // knows: read on the feeding thread, out of its lock.
         if status == MicStatus::Problem && seen.status != Some(MicStatus::Problem) && seen.capturing {
@@ -190,7 +209,10 @@ impl Media {
                 Box::new(|| wair_win::pipe::connect_mic().map(|p| Arc::new(MicConnection(p)) as Arc<dyn MicPipe>));
             Arc::new(VirtualMic::new(connect, state_changed))
         }));
-        let mixer = Mixer::new(profile, Arc::new(Pairs), Some(mic.clone() as Arc<dyn MicFeed>), mark);
+        let inputs = tx.clone();
+        let mixer = Mixer::new(profile, Arc::new(Pairs), Some(mic.clone() as Arc<dyn MicFeed>), move |event| {
+            let _ = inputs.send(Feed::Mixer(event));
+        });
         let failures = Arc::new(AtomicU32::new(0));
         let f = failures.clone();
         let keep_alive = LowLatencyKeepAlive::new(PlaySound, move || {
@@ -225,9 +247,18 @@ impl Media {
     pub fn detached(&self, address: u64) { self.post(Feed::Detached(address)); }
 
     pub fn changed(&self, address: u64, change: Change) {
+        if change.contains(Change::HEAD_POSE) {
+            self.spatial_changed(address);
+        }
         if change.0 & (WATCHED | MIC_WATCHED) != 0 {
             self.post(Feed::Changed(address, change));
         }
+    }
+
+    pub fn spatial_changed(&self, address: u64) { self.post(Feed::SpatialPose(address)); }
+
+    pub fn request_spatial_mode(&self, session: Arc<Session>, mode: SpatialMode) -> bool {
+        self.tx.send(Feed::SpatialMode(session, mode)).is_ok()
     }
 
     /// A mic packet, call audio, or the HD voice link's state or data of the attached session:
@@ -235,6 +266,8 @@ impl Media {
     pub fn session_audio(&self, address: u64, event: &Event) { self.mic.session_event(address, event); }
 
     pub fn pairs_changed(&self) { self.post(Feed::PairsChanged); }
+
+    pub fn inputs_changed(&self) { self.post(Feed::InputsChanged); }
 
     /// Limited mode (an adapter AAP cannot use): the pair connected here without a session. Only
     /// the mixer and the low-latency keep-alive follow it; they need no AAP.
@@ -273,21 +306,23 @@ impl Media {
 
     fn feed_loop(&self, rx: Receiver<Feed>) {
         // The pair the helpers were told is attached.
-        let mut fed: Option<u64> = None;
+        let mut fed: Option<Attached> = None;
         // Limited mode's pair, fed to the mixer and the keep-alive only.
         let mut linked: Option<u64> = None;
         while let Ok(f) = rx.recv() {
+            let address = fed.as_ref().map(|pair| pair.address);
             match f {
                 Feed::Attached(a) => self.feed_attached(a, &mut fed),
                 Feed::Resync => {
                     let attached = backend::get().and_then(|c| c.session()).map(|s| s.address());
-                    if let Some(a) = attached.filter(|&a| fed != Some(a)) {
+                    if let Some(a) = attached {
                         self.feed_attached(a, &mut fed);
                     }
                 }
                 Feed::Detached(a) => {
-                    if fed == Some(a) {
+                    if address == Some(a) {
                         fed = None;
+                        self.mixer.set_spatial_pose(None);
                     }
                     // Waits for the mic thread to reset, so the next attach starts clean.
                     self.mic.detached(a);
@@ -296,8 +331,26 @@ impl Media {
                     self.ducker.detached(a);
                     self.keep_alive.detached(a);
                 }
+                Feed::SpatialPose(pose_address) => {
+                    if address != Some(pose_address) {
+                        continue;
+                    }
+                    let Some(core) = backend::get() else { continue };
+                    let Some(session) = core.session().filter(|s| s.address() == pose_address) else { continue };
+                    let (mode, zero) = core.spatial_settings();
+                    let raw = session.state().head_pose;
+                    self.mixer.set_spatial_pose(listener_pose(mode, raw, zero));
+                }
+                Feed::SpatialMode(session, mode) => {
+                    let Some(core) = backend::get() else { continue };
+                    if let Some(zero) = core.apply_spatial_mode(&session, mode) {
+                        let raw = session.state().head_pose;
+                        self.mixer.set_spatial_pose(listener_pose(mode, raw, zero));
+                        core.mark();
+                    }
+                }
                 Feed::Changed(a, change) => {
-                    if fed != Some(a) {
+                    if address != Some(a) {
                         continue;
                     }
                     if change.0 & MIC_WATCHED != 0 {
@@ -312,6 +365,24 @@ impl Media {
                     self.ducker.changed(change, &state);
                 }
                 Feed::PairsChanged => self.mixer.pairs_changed(),
+                Feed::InputsChanged => self.follow_input(&mut fed),
+                Feed::Mixer(event) => match event {
+                    MixerEvent::DevicesChanged => {
+                        mark();
+                        self.follow_input(&mut fed);
+                    }
+                    MixerEvent::SpatialChanged => mark(),
+                    MixerEvent::DefaultInputChanged { role, endpoint } => {
+                        if let Some(input) = fed.as_mut().and_then(|pair| pair.input.as_mut()) {
+                            input.input_changed(role, endpoint.as_deref());
+                        }
+                    }
+                    MixerEvent::EndpointState { endpoint, active } => {
+                        if let Some(input) = fed.as_mut().and_then(|pair| pair.input.as_mut()) {
+                            input.endpoint_state_changed(&endpoint, active);
+                        }
+                    }
+                },
                 Feed::Linked(a) => {
                     if a == linked {
                         continue;
@@ -343,19 +414,53 @@ impl Media {
         }
     }
 
-    fn feed_attached(&self, address: u64, fed: &mut Option<u64>) {
+    fn follow_input(&self, fed: &mut Option<Attached>) {
+        let Some(pair) = fed else { return };
+        if !auto_switch_input() || self.mic.status() == MicStatus::Unsupported {
+            pair.input = None;
+        } else {
+            pair.input.get_or_insert_with(DefaultInput::capture).follow(pair.address);
+        }
+    }
+
+    fn feed_attached(&self, address: u64, fed: &mut Option<Attached>) {
+        if fed.as_ref().is_some_and(|pair| pair.address == address) { return; }
         let Some(core) = backend::get() else { return };
         // Gone again already: its Detached follows.
         let Some(session) = core.session().filter(|s| s.address() == address) else { return };
         let state = session.state().clone();
         let host = core.profile().host_settings(address);
-        *fed = Some(address);
+        // Restore the old pair's defaults before taking the next snapshot. Windows can select
+        // a new USB mic as soon as the pipeline asks the service to plug it in.
+        drop(fed.take());
+        *fed = Some(Attached { address, input: auto_switch_input().then(DefaultInput::capture) });
         self.mic.attached(session as Arc<dyn MicSession>, &core.pair_name(address), &host);
+        self.inputs_changed();
         self.mixer.attached(address);
         self.ear_pause.attached(address, &state);
         self.ducker.attached(address, &host);
         self.keep_alive.attached(address, &host);
     }
+}
+
+fn listener_pose(mode: SpatialMode, raw: Option<HeadPose>, zero: HeadPose) -> Option<HeadPose> {
+    match mode {
+        SpatialMode::Off => None,
+        SpatialMode::Fixed => Some(HeadPose::default()),
+        SpatialMode::HeadTracked => Some(raw.map(|pose| pose.relative_to(zero)).unwrap_or_default()),
+    }
+}
+
+#[test]
+fn spatial_modes_bypass_center_or_follow_the_calibrated_pose() {
+    let zero = HeadPose { yaw: 12.0, pitch: 4.0, roll: 0.0 };
+    let turned = HeadPose { yaw: 32.0, pitch: -2.0, roll: 0.0 };
+    assert_eq!(listener_pose(SpatialMode::Off, Some(turned), zero), None);
+    assert_eq!(listener_pose(SpatialMode::Fixed, Some(turned), zero), Some(HeadPose::default()));
+    assert_eq!(listener_pose(SpatialMode::HeadTracked, None, zero), Some(HeadPose::default()));
+    assert_eq!(listener_pose(SpatialMode::HeadTracked, Some(zero), zero), Some(HeadPose::default()));
+    let relative = listener_pose(SpatialMode::HeadTracked, Some(turned), zero).unwrap();
+    assert_eq!((relative.yaw, relative.pitch), (20.0, -6.0));
 }
 
 fn mark() {

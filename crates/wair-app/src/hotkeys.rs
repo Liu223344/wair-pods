@@ -454,7 +454,7 @@ fn stem_bit(mode: ListeningMode) -> u8 {
     }
 }
 
-fn allowed(s: &DeviceState, mode: ListeningMode) -> bool {
+pub(crate) fn allowed(s: &DeviceState, mode: ListeningMode) -> bool {
     let caps = s.capabilities();
     match mode {
         ListeningMode::Off => !caps.has(Capabilities::ALLOW_OFF) || s.allow_off() != Some(false),
@@ -474,7 +474,7 @@ fn next_noise(s: &DeviceState, cycle: StemModes, from: ListeningMode) -> Listeni
 
 /// The home page's rules: no change with both AirPods out of the ears, and Noise Cancellation or
 /// Adaptive need both in unless "Noise cancellation with one AirPod" is on.
-fn noise_blocked(s: &DeviceState, target: ListeningMode) -> Option<&'static str> {
+pub(crate) fn noise_blocked(s: &DeviceState, target: ListeningMode) -> Option<&'static str> {
     if s.model_number.as_deref().and_then(models::from_model_number).is_some_and(|m| m.single_battery) {
         return None;
     }
@@ -740,6 +740,7 @@ fn connection(core: &Arc<Core>, rt: &Runtime, group: &[&str], card: &mut Card, s
     core.mark();
     match result {
         Connected::Failed => fail(&title, "toast.connectFailed"),
+        Connected::ControlUnavailable => fail(&title, "status.controlUnavailable"),
         Connected::Dropped => fail(&title, "toast.connectDropped"),
         Connected::BluetoothOff => fail(&title, "toast.bluetoothOff"),
         _ if core.connected_pair(rt) == Some(address) => done,

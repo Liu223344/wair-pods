@@ -152,6 +152,10 @@ icon16!(MIC_VOICE, r#"<path d="M8 3.5v9M5.5 5.75v4.5M10.5 5.75v4.5M3 7.5v1M13 7.
 icon16!(MIC_WIDE, r#"<path d="M2.5 5v6M5.25 3.25v9.5M8 5v6M10.75 3.25v9.5M13.5 5v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#);
 icon16!(WARN16, r#"<path d="M7.13 2.6a1 1 0 0 1 1.74 0l5.4 9.4a1 1 0 0 1-.87 1.5H2.6a1 1 0 0 1-.87-1.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 6.25v3M8 11.25v.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#);
 
+icon_svg!(FOLLOW_PLAY, r#"<path d="M6 4.7a1.3 1.3 0 0 1 2-1.1l12 7.3a1.3 1.3 0 0 1 0 2.2L8 20.4a1.3 1.3 0 0 1-2-1.1Z" fill="currentColor"/>"#);
+icon_svg!(FOLLOW_PAUSE, r#"<rect x="5" y="4" width="5" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="1" fill="currentColor"/>"#);
+icon_svg!(EXPAND, r#"<path d="M8 4l10 8-10 8z" fill="currentColor"/>"#);
+icon_svg!(COLLAPSE, r#"<path d="M4 8l8 10 8-10z" fill="currentColor"/>"#);
 icon_svg!(CHEVRON, r#"<path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#);
 icon_svg!(BACK, r#"<path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#);
 icon_svg!(CHECK, r#"<path d="M5.5 12.5l4.2 4.2L18.5 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>"#);

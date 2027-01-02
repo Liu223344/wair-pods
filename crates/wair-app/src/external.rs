@@ -30,35 +30,20 @@ use wair_core::device::{Battery, BatteryStatus, ListeningMode};
 
 use crate::backend::{Conn, Snapshot};
 
-/// The `--listening-mode` values, and the hotkey action each runs.
-const MODES: [(&str, &str); 6] = [
-    ("off", "noise.set.off"),
-    ("transparency", "noise.set.transparency"),
-    ("adaptive", "noise.set.adaptive"),
-    ("anc", "noise.set.anc"),
-    ("noise-cancellation", "noise.set.anc"),
-    ("noisecancellation", "noise.set.anc"),
-];
-
-/// The action for `--listening-mode <mode>` in `args` (after the executable), if any.
+/// The hotkey action for a second launch with --listening-mode.
 pub fn listening_mode_action(args: &[String]) -> Option<&'static str> {
     let i = args.iter().position(|a| a == "--listening-mode")?;
-    let value = args.get(i + 1)?.to_ascii_lowercase();
-    let found = MODES.iter().find(|(name, _)| *name == value).map(|(_, action)| *action);
-    if found.is_none() {
-        log::warn!("--listening-mode {value}: not one of off, transparency, adaptive, anc");
-    }
-    found
-}
-
-fn mode_name(mode: Option<ListeningMode>) -> Value {
-    match mode {
-        Some(ListeningMode::Off) => "off".into(),
-        Some(ListeningMode::Transparency) => "transparency".into(),
-        Some(ListeningMode::Adaptive) => "adaptive".into(),
-        Some(ListeningMode::NoiseCancellation) => "noiseCancellation".into(),
-        _ => Value::Null,
-    }
+    let value = args.get(i + 1)?;
+    Some(match value.parse() {
+        Ok(ListeningMode::Off) => "noise.set.off",
+        Ok(ListeningMode::Transparency) => "noise.set.transparency",
+        Ok(ListeningMode::Adaptive) => "noise.set.adaptive",
+        Ok(ListeningMode::NoiseCancellation) => "noise.set.anc",
+        Err(_) => {
+            log::warn!("--listening-mode {value}: not one of off, transparency, adaptive, anc");
+            return None;
+        }
+    })
 }
 
 /// The file's contents for a snapshot.
@@ -74,7 +59,7 @@ pub fn state_json(snap: &Snapshot) -> Value {
         "connected": true,
         "name": pair.name,
         "model": pair.model.name,
-        "listeningMode": mode_name(live.listening_mode),
+        "listeningMode": live.listening_mode,
         "battery": { "left": level(live.left), "right": level(live.right), "case": level(live.case), "headphone": level(live.headphone) },
         "charging": { "left": charging(live.left), "right": charging(live.right), "case": charging(live.case), "headphone": charging(live.headphone) },
         "inEar": { "left": live.left_in_ear, "right": live.right_in_ear },
@@ -107,6 +92,9 @@ pub fn follow(snap: &Snapshot) {
         Err(e) => log::warn!("state.json not written: {e}"),
     }
 }
+
+mod control;
+pub use control::start_control;
 
 #[cfg(test)]
 mod tests {

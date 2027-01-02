@@ -7,21 +7,28 @@
 use rune::tok::motion;
 use rune::{Align, Color, Drag, El, Phase, Shadow, TextStyle, Tx, col, el, icon, row, text};
 
-use crate::backend::{Conn, Live, MicView, MixerItem, MixerView, Pair, Prefs, ServiceView};
+use crate::backend::{Conn, Live, MicView, MixerItem, MixerView, Pair, Prefs};
 use crate::i18n::{self, t, tf};
 use crate::ui::{self, Pal, blue, label, surface};
 use crate::{Page, State, command, switch};
+use wair_core::device::{HeadPose, SpatialMode};
 use wair_core::session::Session;
-use wair_audio::mixer::MixerState;
+use wair_audio::mixer::{MixerState, SpatialStatus};
 use wair_audio::models::catalog::{self, MicOption};
 use wair_audio::pipeline::MicStatus;
 use wair_core::settings::{Capabilities, HeartOverlay, MAX_DUCK_PERCENT, MIN_DUCK_PERCENT, MicMode, MicSide, StemModes};
 
+mod audio_sources_page;
+pub use audio_sources_page::audio_sources;
+mod spatial_diag_page;
+pub use spatial_diag_page::spatial_diag;
 mod hotkeys_page;
+mod history_page;
+pub use history_page::{Timeline, history_page};
 mod service;
 
 pub use hotkeys_page::{Recording, hotkeys, stop as stop_recording};
-pub use service::{limited_note, restart_needed, update_note};
+pub use service::{Takeover, adapter_note, restart_needed, update_note};
 
 const TONE_MIN: u8 = 15;
 /// "Lower media to" moves in steps of 5, as the TS slider does.
@@ -123,7 +130,7 @@ fn choice_row(key: &str, title: &str, desc: &str, names: &[String], at: Option<u
 fn nav_row(key: &str, title: &str, desc: Option<&str>, to: Page) -> El {
     row().key(key.to_string()).w_full().min_h(48.0).px(16.0).py(11.0).gap(12.0).center_y()
         .hover_fill(ui::ink().alpha(0.04)).role("link").label(title)
-        .on_press(move |s: &mut State| s.page = to)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.navigate(to, tx))
         .child(texts(title, desc))
         .child(icon(&ui::CHEVRON, 14.0).color(ui::ink().alpha(0.3)))
 }
@@ -185,6 +192,40 @@ fn slider<S: 'static>(key: &str, a11y: &str, value: i32, range: Range, change: i
         .child(el().key(format!("{key}-knob")).size(KNOB, KNOB).radius(KNOB / 2.0).fill(Color::WHITE)
             .box_shadow(Shadow::core_animation(0.0, 1.5, 4.0, Color::BLACK.alpha(0.22))))
         .child(track("rest", 1.0 - share, ui::ink().alpha(0.1)))
+}
+
+/// Keep dragging local to this pair. Only commit the final position.
+pub fn adaptive_strength(address: u64, level: Option<u8>, p: &Pal) -> El {
+    let title = t("nc.strength");
+    let value = i32::from(level.unwrap_or(50));
+    let readout = level.map_or_else(|| "—".to_owned(), |v| format!("{v}%"));
+    let range = Range { min: 0, max: 100, step: 1 };
+    col().key("adaptive-audio").w_full().px(16.0).py(12.0).gap(6.0)
+        .child(el().w_full().h(1.0).fill(p.ink.alpha(0.09)))
+        .child(row().w_full().center_y()
+            .child(label(&title, 14.0, 600.0, ui::ink()).grow(1.0))
+            .child(row().size(56.0, 26.0).center().radius(13.0).fill(blue().alpha(0.14))
+                .child(label(&readout, 13.0, 650.0, blue()))))
+        .child(row().w_full().center_y().gap(12.0)
+            .child(icon(&ui::NC_TRANSPARENCY, 18.0).color(p.label2))
+            .child(slider("adaptive-strength", &title, value, range, move |s: &mut State, v, done| {
+            if s.snap.attached != Some(address) {
+                s.slide = None;
+                return;
+            }
+            let slide = Slide::Adaptive(address, v);
+            slide.patch(&mut s.snap);
+            s.slide = (!done).then_some(slide);
+            if done {
+                write("adaptive strength", move |session| {
+                    session.address() == address && session.set_adaptive_strength(v as u8).unwrap_or(false)
+                });
+            }
+        }).h(38.0))
+            .child(icon(&ui::NC_ANC, 18.0).color(p.label2)))
+        .child(row().w_full()
+            .child(label(&t("nc.moreSound"), 12.0, 500.0, p.label2).grow(1.0))
+            .child(label(&t("nc.lessSound"), 12.0, 500.0, p.label2)))
 }
 
 /// A slider row's value at its end, as the tone row shows it.
@@ -368,15 +409,145 @@ fn feature_row(live: &Live, f: Feature, cap: u32, title: &str, desc: &str) -> Op
 
 /// The feature switches; `max` picks the AirPods Max wording.
 pub fn features(live: &Live, max: bool, p: &Pal) -> Option<El> {
-    let mut rows: Vec<El> = FEATURES.iter()
-        .filter_map(|&(f, cap, title, desc, desc_max)| feature_row(live, f, cap, title, if max { desc_max.unwrap_or(desc) } else { desc }))
-        .collect();
-    rows.extend(heart_rate_rows(live));
+    let mut rows = vec![spatial_audio_row(live, p)];
+    rows.extend(
+        FEATURES.iter()
+            .filter_map(|&(f, cap, title, desc, desc_max)| feature_row(live, f, cap, title, if max { desc_max.unwrap_or(desc) } else { desc })),
+    );
     group("features", Some("features.title"), rows, p)
 }
 
+fn pick_spatial_mode(s: &mut State, index: usize) {
+    let Some(address) = s.snap.attached else { return };
+    let mode = match index {
+        1 => SpatialMode::Fixed,
+        2 => SpatialMode::HeadTracked,
+        _ => SpatialMode::Off,
+    };
+    command(move |c| c.set_spatial_mode(address, mode));
+}
+
+/// Spatial audio: Off, Fixed, or Head-tracked (follow laptop) with straight-posture calibration.
+fn spatial_audio_row(live: &Live, p: &Pal) -> El {
+    let selected = match live.spatial_mode {
+        SpatialMode::Off => 0,
+        SpatialMode::Fixed => 1,
+        SpatialMode::HeadTracked => 2,
+    };
+    let mut block = col()
+        .key("feature-spatial-audio")
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(10.0)
+        .child(texts(&t("spatial.title"), Some(&t("spatial.desc"))))
+        .child(segmented(
+            "spatial-mode",
+            &names(&["spatial.off", "spatial.fixed", "spatial.followLaptop"]),
+            Some(selected),
+            pick_spatial_mode,
+        ));
+
+    if live.spatial_mode != SpatialMode::Off {
+        let status = match live.spatial_status {
+            SpatialStatus::Idle => "spatial.idle",
+            SpatialStatus::Active => "spatial.active",
+            SpatialStatus::Unsupported => "spatial.unsupported",
+            SpatialStatus::Failed => "spatial.failed",
+        };
+        block = block.child(text(t(status)).font(TextStyle::new(12.0, 500.0)).color(p.label2).wrap());
+    }
+    match live.spatial_mode {
+        SpatialMode::Off | SpatialMode::Fixed => {}
+        SpatialMode::HeadTracked => {
+            let rel: Option<HeadPose> = live.head_pose.map(|raw| raw.relative_to(live.head_zero));
+            let (status_line, dot_x, dot_y, has_pose) = match rel {
+                Some(r) => {
+                    // Map yaw (-70..70) and pitch (-45..45) inside a 96x52 laptop-target pad.
+                    let x = ((r.yaw / 70.0).clamp(-1.0, 1.0) * 0.5 + 0.5) * 80.0 + 4.0;
+                    let y = ((-r.pitch / 45.0).clamp(-1.0, 1.0) * 0.5 + 0.5) * 36.0 + 4.0;
+                    (
+                        tf("spatial.poseReadout", &[
+                            ("yaw", &format!("{:+.0}", r.yaw)),
+                            ("pitch", &format!("{:+.0}", r.pitch)),
+                        ]),
+                        x,
+                        y,
+                        true,
+                    )
+                }
+                None => (t("spatial.waitingPose"), 44.0, 22.0, false),
+            };
+            let pad = col()
+                .key("spatial-pad")
+                .size(96.0, 52.0)
+                .radius(10.0)
+                .continuous_corners()
+                .fill(ui::ink().alpha(0.08))
+                .child(
+                    el().w_full().h(dot_y),
+                )
+                .child(
+                    row().w_full()
+                        .child(el().w(dot_x).h(8.0))
+                        .child(
+                            el().size(8.0, 8.0)
+                                .radius(4.0)
+                                .fill(if has_pose { blue() } else { ui::ink().alpha(0.35) }),
+                        ),
+                );
+            let cal_label = t(if live.head_calibrated { "spatial.recalibrate" } else { "spatial.calibrate" });
+            let cal_btn = row()
+                .key("spatial-calibrate")
+                .h(30.0)
+                .px(12.0)
+                .center()
+                .radius(15.0)
+                .continuous_corners()
+                .fill(blue().alpha(if has_pose { 0.14 } else { 0.08 }))
+                .opacity(if has_pose { 1.0 } else { 0.5 })
+                .disabled(!has_pose)
+                .role("button")
+                .label(cal_label.clone())
+                .on_press(|_: &mut State| command(|c| c.calibrate_head_pose()))
+                .child(label(&cal_label, 12.5, 600.0, blue()).max_lines(1));
+
+            let info = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(text(status_line).font(TextStyle::new(12.5, 560.0)).color(ui::ink().alpha(0.86)).wrap())
+                .child(text(t("spatial.followNote")).font(TextStyle::new(11.5, 500.0)).color(p.label2).wrap())
+                .child(
+                    row().gap(8.0).center_y()
+                        .child(cal_btn)
+                        .child(
+                            row()
+                                .key("spatial-open-diag")
+                                .h(30.0)
+                                .px(10.0)
+                                .center()
+                                .radius(15.0)
+                                .continuous_corners()
+                                .fill(ui::ink().alpha(0.08))
+                                .role("button")
+                                .label(t("spatial.diag.open"))
+                                .on_press(|s: &mut State, tx: &mut Tx| s.navigate(Page::SpatialDiag, tx))
+                                .child(label(&t("spatial.diag.open"), 12.5, 600.0, p.label2).max_lines(1)),
+                        ),
+                );
+
+            block = block.child(row().w_full().gap(12.0).center_y().child(pad).child(info));
+        }
+    }
+    block
+}
+
 /// Heart rate (AirPods Pro 3): the switch, then the reading (or the wait for one) and the note.
-fn heart_rate_rows(live: &Live) -> Vec<El> {
+fn heart_rate_rows(live: &Live, preference: wair_core::device::HeartEar) -> Vec<El> {
+    use wair_core::device::HeartEar::{Auto, Left, Right};
+    use wair_core::device::HeartRateStatus::{Paused, NoReading};
+    const EARS: [wair_core::device::HeartEar; 3] = [Auto, Left, Right];
     if !live.caps.has(Capabilities::HEART_RATE) {
         return Vec::new();
     }
@@ -394,13 +565,34 @@ fn heart_rate_rows(live: &Live) -> Vec<El> {
                 .role("text").label(tf("hr.a11y", &[("bpm", &bpm.to_string())]))
                 .child(label(&bpm.to_string(), 28.0, 650.0, ui::ink()))
                 .child(label(&t("hr.unit"), 13.0, 600.0, ui::ink().alpha(0.6)).pb(5.0)),
-            None => label(&t("hr.waiting"), 14.0, 500.0, ui::ink().alpha(0.6)),
+            None => label(&t(match live.heart_status { Paused => "hr.paused", NoReading => "hr.backoff", _ => "hr.waiting" }), 14.0, 500.0, ui::ink().alpha(0.6)),
         };
         let heart = icon(&ui::HEART, 18.0).color(Color::srgb_u8(0xFF, 0x37, 0x5F));
         rows.push(col().key("heart-rate-reading").w_full().px(16.0).pt(2.0).pb(12.0).gap(8.0)
             .child(row().gap(10.0).center_y().child(heart).child(reading))
+            .child(label(&t(match (live.heart_rate, live.heart_inferred) {
+                (Some(_), Some(Left)) => "hr.fromLeft",
+                (Some(_), Some(Right)) => "hr.fromRight",
+                (Some(_), _) => "hr.unconfirmed",
+                _ if live.heart_status == Paused => "hr.resume",
+                _ if live.heart_status == NoReading => "hr.retryHint",
+                _ => "hr.awaitingSource",
+            }), 12.5, 550.0, ui::ink().alpha(0.7)).wrap())
             .child(label(&t("hr.note"), 12.0, 500.0, ui::ink().alpha(0.5)).wrap()));
     }
+    let suggested = if preference == Auto { live.heart_suggestion } else { Some(preference) };
+    let title = t(match suggested {
+        Some(Left) => "hr.preferLeft",
+        Some(Right) => "hr.preferRight",
+        _ => "hr.preference",
+    });
+    rows.push(choice_row("heart-ear", &title, &t("hr.earHint"),
+        &names(&["mic.automatic", "battery.leftBud", "battery.rightBud"]),
+        EARS.iter().position(|e| *e == preference), |s, i| {
+            let ear = EARS[i];
+            s.snap.prefs.heart_ear = ear;
+            command(move |c| c.set_heart_preference(ear));
+        }));
     rows
 }
 
@@ -599,10 +791,12 @@ fn check(on: bool) -> El {
 /// stored only when let go.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    Adaptive(u64, i32),
     /// A pair's "Lower media to".
     Duck(u64, i32),
     /// A mixer endpoint's volume.
     Mixer(String, i32),
+    Eq(usize, i32),
     /// The heart-rate overlay's size.
     HeartScale(i32),
 }
@@ -610,6 +804,13 @@ pub enum Slide {
 impl Slide {
     pub fn patch(&self, snap: &mut crate::backend::Snapshot) {
         match self {
+            Slide::Adaptive(address, v) => {
+                if snap.attached == Some(*address) {
+                    if let Some(live) = snap.live.as_mut() {
+                        live.adaptive_strength = Some(*v as u8);
+                    }
+                }
+            }
             Slide::Duck(address, v) => {
                 if let Some(d) = snap.pairs.iter_mut().find(|d| d.address == *address) {
                     d.duck_percent = *v;
@@ -620,6 +821,7 @@ impl Slide {
                     d.volume = *v;
                 }
             }
+            Slide::Eq(i, v) => snap.mixer.eq[*i] = *v,
             Slide::HeartScale(v) => snap.prefs.heart_overlay.scale = *v,
         }
     }
@@ -691,16 +893,34 @@ fn tone(s: &mut State, delta: i16) {
 
 // ---- Windows settings -------------------------------------------------------------------------
 
-/// The pair's settings (Hands-Free, low audio and mic latency, HD voice) and the app's own: mic
-/// modes, the mixer, start with Windows, the case card, language. The hotkeys page comes later.
-pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pal) -> Vec<El> {
-    let mut out = Vec::new();
+/// Each category keeps its own disclosure state across page navigation.
+fn section(s: &State, key: &'static str, title: &str, detail: &str, glyph: &'static rune::Icon, rows: Vec<El>, p: &Pal) -> El {
+    let open = s.open_settings.contains(key);
+    let color = if key == "heart" { Color::srgb_u8(255, 59, 92) } else { blue() };
+    let header = row().key(format!("toggle-{key}")).w_full().min_h(58.0).px(14.0).py(11.0).gap(12.0).center_y()
+        .hover_fill(ui::ink().alpha(0.04)).role("button").label(title)
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.instant();
+            s.uninstall = Uninstall::Idle;
+            if !s.open_settings.remove(key) { s.open_settings.insert(key); }
+        })
+        .child(row().size(32.0, 32.0).radius(9.0).center().fill(color.alpha(0.12))
+            .child(icon(glyph, 20.0).color(color)))
+        .child(texts(title, (!open && !detail.is_empty()).then_some(detail)))
+        .child(icon(if open { &ui::COLLAPSE } else { &ui::EXPAND }, 16.0).color(p.label2));
+    let mut body = vec![header];
+    if open { body.extend(rows); }
+    group(key, None, body, p).unwrap()
+}
+
+pub fn windows(s: &State, pair: Option<&Pair>, live: Option<&Live>, p: &Pal) -> Vec<El> {
+    let (prefs, service) = (&s.snap.prefs, &s.snap.service);
+    let mut out = col().key("settings-sections").w_full().gap(10.0);
+    let mut audio = Vec::new();
     // Limited mode: no mic through wair-pods and no Hands-Free switching (both need AAP).
     let limited = service.adapter_unsupported();
     if let Some(d) = pair.filter(|_| limited) {
-        out.extend(group("pair-settings", None, vec![low_latency_row(d)], p).map(|g| {
-            col().key("pair-group").w_full().gap(8.0).child(label(&d.name, 13.0, 600.0, ui::ink().alpha(0.6)).px(6.0)).child(g)
-        }));
+        audio.push(low_latency_row(d));
     } else if let Some(d) = pair {
         let address = d.address;
         let off = d.hands_free_off;
@@ -727,10 +947,28 @@ pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pa
                 c.set_hd_voice(a, on);
             }));
         }
-        out.extend(group("pair-settings", None, rows, p).map(|g| {
-            col().key("pair-group").w_full().gap(8.0).child(label(&d.name, 13.0, 600.0, ui::ink().alpha(0.6)).px(6.0)).child(g)
-        }));
+        audio.extend(rows);
     }
+    if !limited {
+        let auto_switch = prefs.auto_switch_input;
+        audio.push(switch_row("auto-switch-input", &t("windows.autoSwitchInput"), Some(&t("windows.autoSwitchInputDesc")), auto_switch, move |s| {
+            s.snap.prefs.auto_switch_input = !auto_switch;
+            command(move |c| c.set_auto_switch_input(!auto_switch));
+        }));
+        audio.push(nav_row("to-mic-modes", &t("mic.modes"), Some(&t("mic.modesDesc")), Page::MicModes));
+    }
+    audio.push(nav_row("to-mixer", &t("mixer.title"), Some(&t("mixer.desc")), Page::Mixer));
+    audio.push(nav_row("to-audio-sources", &t("sources.title"), Some(&t("sources.desc")), Page::AudioSources));
+
+    let mut heart = Vec::new();
+    let supported = !limited && (pair.is_some_and(|d| d.model.capabilities.has(Capabilities::HEART_RATE))
+        || live.is_some_and(|l| l.caps.has(Capabilities::HEART_RATE)));
+    if supported && let Some(live) = live { heart.extend(heart_rate_rows(live, s.snap.prefs.heart_ear)); }
+    heart.push(nav_row("history-link", &t("history.title"), Some(&t("history.link")), Page::History));
+    if supported { heart.extend(heart_overlay_rows(&prefs.heart_overlay)); }
+    let detail = if supported { t("settings.heartHint") } else { t("history.title") };
+    out = out.child(section(s, "heart", &t("features.heartRate"), &detail, &ui::HEART, heart, p))
+        .child(section(s, "audio", &t("settings.audio"), &pair.map_or_else(|| t("mixer.title"), |d| d.name.clone()), &ui::HEADPHONES, audio, p));
 
     let startup = prefs.startup;
     let case_popup = prefs.case_popup;
@@ -739,10 +977,7 @@ pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pa
         .into_iter()
         .find(|l| l.code == prefs.language)
         .map_or_else(|| t("lang.sameAsWindows"), |l| l.name);
-    let mut rows = vec![
-        nav_row("to-mic-modes", &t("mic.modes"), Some(&t("mic.modesDesc")), Page::MicModes),
-        nav_row("to-mixer", &t("mixer.title"), Some(&t("mixer.desc")), Page::Mixer),
-        nav_row("to-hotkeys", &t("hotkeys.title"), Some(&t(if limited { "hotkeys.descLimited" } else { "hotkeys.desc" })), Page::Hotkeys),
+    let connection = vec![
         switch_row("startup", &t("windows.startup"), Some(&t("windows.startupDesc")), startup, move |s| {
             s.snap.prefs.startup = !startup;
             command(move |c| c.set_startup(!startup));
@@ -756,19 +991,71 @@ pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pa
             s.snap.prefs.connect_on_open = !connect_on_open;
             command(move |c| c.set_connect_on_open(!connect_on_open));
         }),
+    ];
+    let appearance = vec![
         choice_row("theme", &t("windows.theme"), &t("windows.themeDesc"), &names(&["windows.themeLight", "windows.themeDark", "windows.themeAuto"]),
             THEMES.iter().position(|&th| th == prefs.theme).or(Some(2)), pick_theme),
         nav_row("to-language", &t("lang.title"), Some(&language), Page::Language),
+        nav_row("to-hotkeys", &t("hotkeys.title"), Some(&t(if limited { "hotkeys.descLimited" } else { "hotkeys.desc" })), Page::Hotkeys),
     ];
-    if limited {
-        rows.remove(0);
+    out = out.child(section(s, "connection", &t("settings.connection"), &t("settings.connectionHint"), &ui::POWER, connection, p))
+        .child(section(s, "appearance", &t("settings.appearance"), &t("settings.appearanceHint"), &ui::MIXER, appearance, p))
+        .child(section(s, "updates", &t("update.title"), &service.update_text(), &ui::DOWNLOAD, service::update_rows(service, s.spinner_time), p));
+    vec![out.child(uninstall_row(s.uninstall, service.update_busy() || s.timeline.busy(), p))]
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Uninstall {
+    #[default]
+    Idle,
+    Confirm,
+    Failed,
+}
+
+fn uninstall_row(stage: Uninstall, busy: bool, p: &Pal) -> El {
+    let mut card = surface(col().key("uninstall-card").w_full(), 12., p);
+    if stage == Uninstall::Confirm && !busy {
+        let cancel = ui::subtle("uninstall-cancel", &t("restart.cancel"), p).flex_basis(0.).grow(1.)
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                tx.instant();
+                s.uninstall = Uninstall::Idle;
+            });
+        let confirm = row().key("uninstall-confirm").flex_basis(0.).grow(1.).min_h(40.).center().radius(20.)
+            .role("button").label(t("uninstall.confirm")).fill(ui::red().alpha(0.13))
+            .hover_fill(ui::red().alpha(0.22))
+            .child(label(&t("uninstall.confirm"),14.,620.,ui::red()))
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                if s.uninstall != Uninstall::Confirm || s.timeline.busy() || s.snap.service.update_busy() { return; }
+                tx.instant();
+                s.uninstall = Uninstall::Idle;
+                if s.timeline.demo || !crate::history::backup_before_uninstall() { return; }
+                if let Err(e) = wair_win::uninstall::launch() {
+                    log::warn!("uninstaller: {e}");
+                    s.uninstall = Uninstall::Failed;
+                } else {
+                    command(|c| c.stop());
+                    tx.quit();
+                }
+            });
+        return card.padding(16.).gap(14.)
+            .child(texts(&t("uninstall.question"), Some(&t("uninstall.warning"))))
+            .child(row().w_full().center_y().gap(10.).child(cancel).child(confirm));
     }
-    out.extend(group("app-settings", Some("app.name"), rows, p));
-    if !limited && pair.is_some_and(|d| d.model.capabilities.has(Capabilities::HEART_RATE)) {
-        out.extend(group("heart-overlay", Some("overlay.group"), heart_overlay_rows(&prefs.heart_overlay), p));
+    let button = row().key("uninstall-open").w_full().min_h(52.).px(14.).center_y().gap(12.)
+        .role("button").label(t("uninstall.title"))
+        .child(row().size(32.,32.).center().radius(9.).fill(ui::red().alpha(0.12))
+            .child(icon(&ui::TRASH,19.).color(ui::red())))
+        .child(label(&t("uninstall.title"),15.,550.,ui::red()));
+    card = card.child(if busy { button.disabled(true).opacity(0.4) } else {
+        button.hover_fill(ui::red().alpha(0.05)).on_press(|s: &mut State, tx: &mut Tx| {
+            tx.instant();
+            s.uninstall = Uninstall::Confirm;
+        })
+    });
+    if stage == Uninstall::Failed {
+        card = card.child(label(&t("uninstall.failed"),13.,480.,p.label2).wrap().px(16.).pb(12.));
     }
-    out.extend(service::update_group(service, p));
-    out
+    card
 }
 
 /// Low audio latency: the keep-alive holds Windows' sound stream to the pair open. Changes only
@@ -1004,6 +1291,36 @@ fn mixer_row(d: &MixerItem) -> El {
     cell
 }
 
+fn equalizer(m: &MixerView, p: &Pal) -> El {
+    let mut card = surface(col().key("equalizer").w_full().padding(14.).gap(9.), 12., p)
+        .child(row().w_full().center_y()
+            .child(label(&t("eq.title"), 15., 600., p.ink).grow(1.))
+            .child(row().key("eq-reset").role("button").label(t("eq.reset")).px(10.).h(28.).center_y()
+                .radius(14.).fill(blue().alpha(0.12))
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    tx.instant();
+                    s.snap.mixer.eq = [0; 3];
+                    command(|c| c.set_eq([0; 3], true));
+                }).child(label(&t("eq.reset"), 13., 600., blue()))));
+    for (i, key) in ["eq.low", "eq.mid", "eq.high"].into_iter().enumerate() {
+        let title = t(key);
+        let value = m.eq[i];
+        let db = if value == 0 { "0 dB".into() } else { format!("{value:+} dB") };
+        let range = Range { min: -12, max: 12, step: 1 };
+        card = card.child(row().w_full().center_y().gap(8.)
+            .child(label(&title, 13., 500., p.ink).w(74.))
+            .child(slider(key, &title, value, range, move |s: &mut State, v, done| {
+                let slide = Slide::Eq(i, v);
+                slide.patch(&mut s.snap);
+                s.slide = (!done).then_some(slide);
+                let eq = s.snap.mixer.eq;
+                command(move |c| c.set_eq(eq, done));
+            }))
+            .child(label(&db, 13., 600., p.ink).w(52.)));
+    }
+    card.child(label(&t("eq.note"), 12., 500., p.label2).w_full().wrap())
+}
+
 /// The Mixer page (`pages/mixer.tsx`): what it does, its on/off, the filters, then the input and
 /// output endpoints. While it is off the picks stay editable but look inactive.
 pub fn mixer(m: &MixerView, p: &Pal) -> Vec<El> {
@@ -1018,6 +1335,7 @@ pub fn mixer(m: &MixerView, p: &Pal) -> Vec<El> {
         s.snap.mixer.enabled = !enabled;
         command(move |c| c.set_mixer_enabled(!enabled));
     })], p));
+    if m.available { out.push(equalizer(m, p)); }
     let (disconnected, disabled) = (!m.hide_disconnected, !m.hide_disabled);
     out.extend(group("mixer-filters", None, vec![
         switch_row("mixer-show-disconnected", &t("mixer.showDisconnected"), None, disconnected, move |s| {
@@ -1045,11 +1363,16 @@ pub fn mixer(m: &MixerView, p: &Pal) -> Vec<El> {
 /// The heart-rate overlay: on or off, then its look, size and place.
 fn heart_overlay_rows(h: &HeartOverlay) -> Vec<El> {
     let on = h.enabled;
-    let mut rows = vec![switch_row("heart-overlay-on", &t("overlay.title"), Some(&t("overlay.desc")), on, move |s| {
+    let overlay = switch_row("heart-overlay-on", &t("overlay.title"), Some(&t("overlay.desc")), on, move |s| {
         set_heart(s, move |h| h.enabled = !on);
-    })];
+    });
+    let mut rows = vec![overlay];
     if on {
-        rows.push(choice_row("overlay-style", &t("overlay.style"), &t("overlay.styleDesc"), &names(&["overlay.styleHeart", "overlay.styleBpm"]),
+        let pinned = h.always_on_top;
+        rows.push(switch_row("overlay-topmost", &t("overlay.topmost"), Some(&t("overlay.topmostDesc")), pinned, move |s| {
+            set_heart(s, move |h| h.always_on_top = !pinned);
+        }));
+        rows.push(choice_row("overlay-style", &t("overlay.style"), &t("overlay.styleDesc"), &names(&["overlay.styleGraph", "overlay.styleBpm"]),
             Some(usize::from(h.style == "bpm")), pick_overlay_style));
         rows.push(choice_row("overlay-color", &t("overlay.color"), &t("overlay.colorDesc"), &names(&["overlay.colorFixed", "overlay.colorZones"]),
             Some(usize::from(h.color_mode == "zones")), pick_overlay_color));
@@ -1109,7 +1432,7 @@ fn pick_overlay_corner(s: &mut State, i: usize) {
 }
 
 fn pick_overlay_style(s: &mut State, i: usize) {
-    let style = if i == 1 { "bpm" } else { "heartBpm" };
+    let style = if i == 1 { "bpm" } else { "graph" };
     set_heart(s, move |h| h.style = style.into());
 }
 
@@ -1177,7 +1500,7 @@ pub fn legal_foot() -> El {
         .child(text(t("legal.footer")).font(TextStyle::new(11.5, 500.0)).color(ui::ink().alpha(0.5)).wrap().align(Align::Center))
         .child(row().key("legal-link").px(8.0).py(4.0).radius(8.0).hover_fill(ui::ink().alpha(0.05))
             .role("link").label(t("legal.link"))
-            .on_press(|s: &mut State| s.page = Page::Legal)
+            .on_press(|s: &mut State, tx: &mut Tx| s.navigate(Page::Legal, tx))
             .child(label(&t("legal.link"), 12.0, 600.0, blue())))
 }
 
@@ -1273,11 +1596,11 @@ pub fn first_run(prefs: &Prefs, p: &Pal) -> Vec<El> {
         .child(text(t("legal.firstRunBody")).font(TextStyle::new(13.0, 500.0)).color(ui::ink().alpha(0.7)).wrap())
         .child(row().key("read-terms").pt(4.0)
             .child(ui::subtle("read-terms-button", &t("legal.readTerms"), p).w(220.0)
-                .on_press(|s: &mut State| s.page = Page::Legal)));
+                .on_press(|s: &mut State, tx: &mut Tx| s.navigate(Page::Legal, tx))));
     let agree = ui::primary("agree", &t("firstRun.agree"), false)
-        .on_press(|s: &mut State| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             s.snap.prefs.first_run = false;
-            s.page = Page::Home;
+            s.navigate(Page::Home, tx);
             crate::turn_home();
             command(|c| c.finish_first_run());
         });
@@ -1318,7 +1641,7 @@ pub fn pair_picker(pairs: &[Pair], shown: u64, p: &Pal) -> Option<El> {
     });
     let add = row().key("pick-new").h(32.0).px(12.0).center().radius(16.0).hover_fill(ui::ink().alpha(0.05))
         .role("link").label(t("menu.pairNew"))
-        .on_press(|s: &mut State| s.page = Page::Pair)
+        .on_press(|s: &mut State, tx: &mut Tx| s.navigate(Page::Pair, tx))
         .child(icon(&ui::PLUS, 14.0).color(blue()));
     Some(surface(row().key("pair-picker").w_full().padding(4.0).gap(4.0).center_y().wrap(), 12.0, p).children(chips).child(add))
 }

@@ -3,3 +3,4 @@
 
 # Third-party code kept in the tree: left out of GitHub's language statistics.
 crates/wair-audio/liblc3/** linguist-vendored
+installer/Languages/** linguist-vendored

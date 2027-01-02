@@ -9,7 +9,7 @@
 //!
 //! Headless checks (debug builds):
 //!   wair-pods --snap main.png --at 1 --realtime
-//!   wair-pods --window "wair-pods popup" --scene several --snap popup.png --at 1 --realtime
+//!   wair-pods --window "super-airpods popup" --scene several --snap popup.png --at 1 --realtime
 //!   wair-pods --demo --page controls --lang it-IT --snap controls.png --at 1 --realtime
 //!   wair-pods --demo --page mixer --size 400x880 --snap mixer.png --at 1 --realtime
 //!   wair-pods --demo --page micmodes --mic problem --size 400x880 --snap mic.png --at 1 --realtime
@@ -23,9 +23,13 @@
 
 mod audio;
 mod backend;
+mod battery_details;
+mod wear;
+mod battery_log;
 mod case_popup;
 mod external;
 mod heart_overlay;
+mod history;
 mod hotkeys;
 mod i18n;
 mod logging;
@@ -51,8 +55,12 @@ use i18n::{t, tf};
 use popup::Demo;
 use ui::{blue, label, surface};
 use wair_core::device::{Battery, BatteryStatus, ListeningMode};
-use wair_core::settings::Capabilities;
+use wair_core::settings::{Capabilities, SettingsStore};
 
+#[cfg(debug_assertions)]
+const APP_TITLE: &str = "super-airpods test";
+#[cfg(not(debug_assertions))]
+const APP_TITLE: &str = concat!("super-airpods ", env!("CARGO_PKG_VERSION"));
 const APP_ID: &str = "org.wair-pods.app";
 const TOAST_FOR: Duration = Duration::from_secs(5);
 /// Height of the titlebar the window draws itself, in points.
@@ -83,9 +91,12 @@ enum Page {
     Legal,
     Pair,
     Mixer,
+    AudioSources,
+    SpatialDiag,
     MicModes,
     Enhancement,
     Hotkeys,
+    History,
 }
 
 impl Page {
@@ -94,11 +105,14 @@ impl Page {
             Page::Home => None,
             Page::Controls => Some("controls.title"),
             Page::Hearing => Some("hearing.title"),
+            Page::History => Some("history.title"),
             Page::Windows => Some("windows.title"),
             Page::Language => Some("lang.title"),
             Page::Legal => Some("legal.title"),
             Page::Pair => Some("pair.title"),
             Page::Mixer => Some("mixer.title"),
+            Page::AudioSources => Some("sources.title"),
+            Page::SpatialDiag => Some("spatial.diag.title"),
             Page::MicModes => Some("mic.modes"),
             Page::Enhancement => Some("mic.enhancement"),
             Page::Hotkeys => Some("hotkeys.title"),
@@ -108,7 +122,8 @@ impl Page {
     /// Where back goes.
     fn parent(self) -> Page {
         match self {
-            Page::Language | Page::Mixer | Page::MicModes | Page::Hotkeys => Page::Windows,
+            Page::SpatialDiag => Page::Home,
+            Page::Language | Page::Mixer | Page::AudioSources | Page::MicModes | Page::Hotkeys | Page::History => Page::Windows,
             _ => Page::Home,
         }
     }
@@ -120,8 +135,12 @@ impl Page {
 }
 
 struct State {
+    open_settings: std::collections::HashSet<&'static str>,
+    timeline: pages::Timeline,
+    transfer_checked: Option<Instant>,
     spinner_time: f64,
     snap: Snapshot,
+    battery_stats: battery_details::Stats,
     page: Page,
     /// The pair the window shows; the attached one whenever that changes.
     selected: Option<u64>,
@@ -133,12 +152,33 @@ struct State {
     animations: Vec<(&'static str, Image, Pixels)>,
     /// The restart page asks before restarting.
     restart_confirm: bool,
+    restart_deferred: bool,
+    takeover: pages::Takeover,
+    uninstall: pages::Uninstall,
     /// The Hotkeys page's row recording a shortcut.
     recording: Option<pages::Recording>,
 }
 
+impl State {
+    fn navigate(&mut self, page: Page, tx: &mut Tx) {
+        // Retiring the old page with a fade can expose its top after the
+        // scroll range shrinks. Swap the title, viewport and body together.
+        tx.settle();
+        if page == Page::History { self.timeline.reset_chart(); }
+        if page == Page::AudioSources { self.transfer_checked = None; command(|c| c.refresh_audio_sources()); }
+        if page == Page::SpatialDiag { command(|c| c.refresh_spatial_diag()); }
+        self.uninstall = Default::default();
+        if self.takeover == pages::Takeover::Confirm { self.takeover = pages::Takeover::Idle; }
+        self.page = page;
+    }
+}
+
 fn state() -> State {
     State {
+        open_settings: Default::default(),
+        battery_stats: Default::default(),
+        timeline: pages::Timeline::default(),
+        transfer_checked: None,
         spinner_time: 0.0,
         snap: Snapshot::default(),
         page: Page::Home,
@@ -148,6 +188,9 @@ fn state() -> State {
         _cache: None,
         animations: Vec::new(),
         restart_confirm: false,
+        restart_deferred: false,
+        takeover: Default::default(),
+        uninstall: Default::default(),
         recording: None,
     }
 }
@@ -180,6 +223,22 @@ fn apply(s: &mut State, mut snap: Snapshot) {
         turn_home();
     }
     ui::set_theme(&snap.prefs.theme);
+    if s.takeover == pages::Takeover::Sent && snap.service.state == Some(wair_win::service_status::State::Running) {
+        s.toast = Some((Toast::AdapterReady, Instant::now()));
+    }
+    if (s.snap.service.starting() && snap.service.native())
+        || (!snap.service.starting() && (!snap.service.native() || snap.pairs.iter().any(|d| d.link_up))) {
+        s.takeover = pages::Takeover::Idle;
+    }
+    if s.takeover == pages::Takeover::Confirm && !snap.service.native() { s.takeover = pages::Takeover::Idle; }
+    if snap.service.state == Some(wair_win::service_status::State::Running)
+        && matches!(s.toast, Some((Toast::CheckingService | Toast::StartFailed | Toast::ServiceDown, _))) {
+        s.toast = None;
+    }
+    if snap.attached.is_some() && matches!(s.toast, Some((Toast::ConnectFailed | Toast::ControlUnavailable | Toast::AdapterReady, _))) {
+        s.toast = None;
+    }
+    s.battery_stats.observe(&snap);
     s.snap = snap;
 }
 
@@ -231,13 +290,13 @@ fn header(trailing: f32, page: Page, p: &ui::Pal) -> El {
     match page.title() {
         None => bar.pl(18.0)
             .child(icon(&MARK, 22.0).color(blue()))
-            .child(label("wair-pods", 15.0, 620.0, ui::ink().alpha(0.85))),
+            .child(label(APP_TITLE, 15.0, 620.0, ui::ink().alpha(0.85))),
         Some(title) => bar.pl(8.0)
             .child(row().key("back").size(36.0, 36.0).center().radius(18.0).hover_fill(ui::ink().alpha(0.06))
                 .role("button").label(t("common.back"))
-                .on_press(move |s: &mut State| {
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     pages::stop_recording(s);
-                    s.page = page.parent();
+                    s.navigate(page.parent(), tx);
                     if s.page == Page::Home {
                         turn_home();
                     }
@@ -251,16 +310,17 @@ fn status_text(conn: Conn) -> (String, Color) {
     let (key, dot) = match conn {
         Conn::Connected => ("status.connected", ui::green()),
         Conn::Connecting => ("status.connecting", ui::amber()),
-        Conn::Reconnecting => ("status.reconnecting", ui::amber()),
+        Conn::Reconnecting => ("status.controlPending", ui::amber()),
         Conn::NotConnected => ("status.notConnected", ui::ink().alpha(0.3)),
         Conn::Elsewhere => ("status.elsewhere", blue()),
-        Conn::AttachFailed => ("status.attachFailed", ui::red()),
+        Conn::AttachFailed => ("status.controlUnavailable", ui::amber()),
     };
     (t(key), dot)
 }
 
 /// The levels as the case card shows them (`popup::battery_row`), under the art.
 fn batteries(s: &State, d: &Pair, p: &ui::Pal) -> Option<El> {
+    if s.snap.attached != Some(d.address) { return None; }
     let live = s.snap.live.as_ref()?;
     let dev = popup::Device {
         address: d.address,
@@ -272,14 +332,55 @@ fn batteries(s: &State, d: &Pair, p: &ui::Pal) -> Option<El> {
         headphone: popup::bat_of(live.headphone),
     };
     let any = [dev.left, dev.right, dev.case, dev.headphone].iter().any(Option::is_some);
-    any.then(|| popup::battery_row(&dev, HOME_ART_W, p).py(4.0))
+    Some(col().w_full().gap(6.0).items_center()
+        .children(any.then(|| popup::battery_row(&dev, HOME_ART_W, p).py(4.0)))
+        .child(battery_details::panel(s, live, d.model.single_battery, p))
+        .child(wear::panel(s, &live.wear, p)))
 }
 
 /// The home card's art width (2:1, as on the case card); its batteries sit under its two halves.
 const HOME_ART_W: f32 = 328.0;
 
+fn sound_check(address: u64, result: backend::Playback, p: &ui::Pal) -> El {
+    use backend::Playback::*;
+    let words = match result {
+        Remote => t("sound.remote"),
+        NoOutput => t("sound.noOutput"),
+        Checking => t("sound.checking"),
+        Reconnecting => t("sound.reconnecting"),
+        Disconnected => t("sound.disconnected"),
+        OtherOutput => t("sound.other"),
+        Silent => t("sound.silent"),
+        VoiceBusy => t("sound.busy"),
+        Format(Some(rate)) => tf("sound.rate", &[("rate", &rate.to_string())]),
+        Format(None) => t("sound.format"),
+        Available => t("sound.available"),
+        Unknown => t("sound.unknown"),
+    };
+    let panel = surface(col().key("sound-result").w_full().padding(14.0).gap(12.0), 16.0, p)
+        .child(text(words).role("status").w_full().wrap().font(TextStyle::new(13.0, 510.0)).color(p.label2));
+    if matches!(result, Checking | Reconnecting) { return panel; }
+    let repair = result == Disconnected;
+    let action = t(if repair { "sound.reconnect" } else { "sound.settings" });
+    panel.child(row().w_full().gap(16.0).center()
+        .child(row().key("sound-action").h(30.0).px(10.0).center().radius(15.0).fill(blue().alpha(0.14))
+            .role("button").label(action.clone())
+            .on_press(move |_: &mut State| {
+                if repair { command(|c| c.check_playback(address, true)); }
+                else { pages::launch("ms-settings:sound"); }
+            })
+            .child(label(&action, 13.0, 620.0, blue())))
+        .child(row().key("sound-close").h(30.0).px(8.0).center().role("button").label(t("sound.close"))
+            .on_press(move |_: &mut State| command(|c| if matches!(result, Remote | NoOutput) { c.dismiss_route() } else { c.dismiss_playback() }))
+            .child(label(&t("sound.close"), 13.0, 560.0, p.label2))))
+}
+
 fn device_card(s: &State, d: &Pair, p: &ui::Pal) -> El {
-    let (status, dot) = status_text(d.conn);
+    let (mut status, dot) = status_text(d.conn);
+    if d.conn == Conn::AttachFailed && let Some(code) = d.open_error {
+        if code == 170 { status = t("status.controlBusy"); }
+        else { status.push_str(&format!(" · AAP {code}")); }
+    }
     let address = d.address;
     let button = match d.conn {
         Conn::Connected => row().key("connect").h(34.0).px(20.0).center().radius(17.0).continuous_corners()
@@ -292,6 +393,8 @@ fn device_card(s: &State, d: &Pair, p: &ui::Pal) -> El {
             .on_press(move |_: &mut State| command(|c| c.cancel_connect(address)))
             .child(ui::connection_spinner(blue(), s.spinner_time))
             .child(label(&t("popup.cancel"), 15.0, 600.0, blue())),
+        Conn::AttachFailed | Conn::Reconnecting => ui::primary("retry-control", &t("status.controlRetry"), false).w(226.0)
+            .on_press(move |_: &mut State| command(|c| c.retry_control(address))),
         _ => ui::primary("connect", &t("home.connect"), false).w(160.0)
             .on_press(move |_: &mut State| command(|c| c.connect(address))),
     };
@@ -301,10 +404,26 @@ fn device_card(s: &State, d: &Pair, p: &ui::Pal) -> El {
         .child(row().gap(6.0).center_y()
             .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
             .child(label(&status, 13.0, 500.0, p.label2)));
+    if d.conn == Conn::AttachFailed && d.open_error == Some(170) {
+        card = card.child(text(t("status.busyHelp")).w_full().wrap().font(TextStyle::new(13.0, 510.0)).color(p.label2));
+    }
+    if d.link_up && let Some(route) = s.snap.route {
+        card = card.child(sound_check(address, route, p));
+    }
     if d.conn == Conn::Connected {
         card = card.children(batteries(s, d, p));
     }
-    card.child(button)
+    if d.conn == Conn::Connected && s.snap.attached == Some(address) && !s.snap.limited() {
+        let busy = matches!(s.snap.playback, Some(backend::Playback::Checking | backend::Playback::Reconnecting));
+        card = card.child(row().gap(10.0).center().child(button)
+            .child(row().key("check-sound").h(34.0).px(16.0).center().radius(17.0).continuous_corners()
+                .fill(ui::fill()).hover_brightness(1.04).disabled(busy || s.snap.route.is_some())
+                .role("button").label(t("sound.check"))
+                .on_press(move |_: &mut State| command(|c| c.check_playback(address, false)))
+                .child(label(&t("sound.check"), 15.0, 600.0, blue()))));
+        return card.children(s.snap.playback.filter(|_| s.snap.route.is_none()).map(|result| sound_check(address, result, p)));
+    }
+    if s.snap.service.control_blocked() && d.conn != Conn::Connected { card } else { card.child(button) }
 }
 
 const MODES: [(ListeningMode, &str); 4] = [
@@ -314,14 +433,41 @@ const MODES: [(ListeningMode, &str); 4] = [
     (ListeningMode::NoiseCancellation, "nc.noiseCancellation"),
 ];
 
-fn available_modes(caps: Capabilities) -> Vec<(ListeningMode, &'static str)> {
+fn available_modes(live: &backend::Live) -> Vec<(ListeningMode, &'static str)> {
     MODES.iter().copied()
         .filter(|(m, _)| match m {
-            ListeningMode::Off => caps.has(Capabilities::ALLOW_OFF),
-            ListeningMode::Adaptive => caps.has(Capabilities::ADAPTIVE),
+            // ALLOW_OFF is a separate opt-in setting, not support for the Off command.
+            ListeningMode::Off => !live.caps.has(Capabilities::ALLOW_OFF) || live.allow_off == Some(true),
+            ListeningMode::Adaptive => live.caps.has(Capabilities::ADAPTIVE),
             _ => true,
         })
         .collect()
+}
+
+#[test]
+fn pro_1_has_off_without_an_allow_off_setting() {
+    let mut live = backend::Live {
+        caps: wair_core::models::from_model_number("A2084").unwrap().capabilities,
+        ..Default::default()
+    };
+    for setting in [None, Some(false), Some(true)] {
+        live.allow_off = setting;
+        assert_eq!(available_modes(&live), [MODES[0], MODES[1], MODES[3]]);
+    }
+}
+
+#[test]
+fn off_requires_opt_in_when_the_setting_is_supported() {
+    let mut live = backend::Live {
+        caps: Capabilities(Capabilities::LISTENING_MODE | Capabilities::ALLOW_OFF | Capabilities::ADAPTIVE),
+        ..Default::default()
+    };
+    for setting in [None, Some(false)] {
+        live.allow_off = setting;
+        assert_eq!(available_modes(&live), &MODES[1..]);
+    }
+    live.allow_off = Some(true);
+    assert_eq!(available_modes(&live), MODES);
 }
 
 /// `width`: the content's, so the modes span it like the groups below.
@@ -331,10 +477,15 @@ fn noise_control(s: &State, width: f32, p: &ui::Pal) -> Option<El> {
     if !live.caps.has(Capabilities::LISTENING_MODE) {
         return None;
     }
-    let modes = available_modes(live.caps);
+    let modes = available_modes(live);
     let seg = (w - 8.0) / modes.len() as f32;
-    let at = modes.iter().position(|(m, _)| Some(*m) == live.listening_mode);
-    let mut track = surface(el().key("modes").size(w, 68.0), 12.0, p);
+    let selected = live.listening_mode.or(live.mode_hint);
+    let at = modes.iter().position(|(m, _)| Some(*m) == selected);
+    let title = if live.listening_mode.is_some() { "nc.title" }
+        else if at.is_some() { "nc.last" }
+        else if live.mode_pending { "nc.reading" }
+        else { "nc.unknown" };
+    let mut track = el().key("modes").size(w, 68.0);
     if let Some(i) = at {
         // The one tinted control of the view: the mode in use.
         track = track.child(el().key("mode-knob").absolute(4.0 + seg * i as f32, 4.0).size(seg, 60.0).radius(9.0).continuous_corners()
@@ -358,9 +509,16 @@ fn noise_control(s: &State, width: f32, p: &ui::Pal) -> Option<El> {
             .child(label(&name, 11.5, if on { 650.0 } else { 520.0 }, tint)
                 .wrap().align(Align::Center).w(seg - 6.0))
     });
+    let mut group = surface(col().key("mode-card").w_full(), 16.0, p)
+        .child(track.children(options));
+    if live.listening_mode == Some(ListeningMode::Adaptive) && live.caps.has(Capabilities::ADAPTIVE) {
+        if let Some(address) = s.snap.attached {
+            group = group.child(pages::adaptive_strength(address, live.adaptive_strength, p));
+        }
+    }
     Some(col().key("noise").w_full().gap(7.0)
-        .child(label(&t("nc.title"), 13.0, 600.0, p.label2).px(16.0))
-        .child(track.children(options)))
+        .child(label(&t(title), 13.0, 600.0, p.label2).px(16.0))
+        .child(group))
 }
 
 /// The mode's line icon (the C# app's `icons.tsx`).
@@ -390,24 +548,13 @@ fn no_pairs(p: &ui::Pal) -> El {
             .on_press(|_: &mut State| pages::launch("ms-settings:bluetooth")))
         .child(row().key("to-pair").px(10.0).py(6.0).radius(8.0).hover_fill(ui::ink().alpha(0.05))
             .role("link").label(t("menu.pairNew"))
-            .on_press(|s: &mut State| s.page = Page::Pair)
+            .on_press(|s: &mut State, tx: &mut Tx| s.navigate(Page::Pair, tx))
             .child(label(&t("menu.pairNew"), 13.0, 600.0, blue())))
 }
 
 fn toast_bar(s: &State) -> Option<El> {
     let (toast, _) = s.toast?;
     let coded = |key: &str, code: Option<&str>| tf(key, &[("code", code.unwrap_or("M0"))]);
-    // Only Bluetooth handed back to Windows has an action here: the service tries again.
-    let action = (toast == Toast::BluetoothNative).then(|| {
-        let words = t("toast.action.tryAgain");
-        row().key("toast-action").h(28.0).px(12.0).radius(14.0).center().fill(Color::WHITE.alpha(0.18)).hover_brightness(1.1)
-            .role("button").label(words.clone())
-            .on_press(|s: &mut State| {
-                s.toast = None;
-                command(|c| c.retry_bluetooth());
-            })
-            .child(label(&words, 13.0, 640.0, Color::WHITE))
-    });
     let words = match toast {
         Toast::ConnectFailed => t("toast.connectFailed"),
         Toast::ConnectDropped => t("toast.connectDropped"),
@@ -415,18 +562,23 @@ fn toast_bar(s: &State) -> Option<El> {
         Toast::DisconnectFailed => t("toast.disconnectFailed"),
         Toast::NoResponse => t("toast.noResponse"),
         Toast::LowLatencyFailed => t("toast.lowLatencyFailed"),
+        Toast::SpatialModeFailed => t("toast.spatialModeFailed"),
         Toast::MicFailed(code) => coded("toast.micFailed", code),
         Toast::MicModelFailed(code) => coded("toast.micModelFailed", code),
         Toast::MicModeStopped => coded("toast.micModeStopped", Some("M3")),
-        Toast::ServiceDown => coded("toast.serviceDown", Some("B1")),
+        Toast::ServiceDown => t("adapter.noChannel"),
+        Toast::StartFailed => t("adapter.startFailed"),
+        Toast::CheckingService => t("adapter.checking"),
         Toast::RestartToFinish => t("toast.restartToFinish"),
-        Toast::BluetoothNative => coded("toast.bluetoothNative", Some("B2")),
+        Toast::RetryFailed => t("adapter.retryFailed"),
+        Toast::AdapterReady => t("adapter.recovered"),
+        Toast::ControlUnavailable => t("status.controlUnavailable"),
+        Toast::HandsFreeBusy => t("sound.handsFreeBusy"),
         Toast::UpdateFailed(code) => coded("toast.updateFailed", Some(code)),
     };
     Some(row().key("toast").w_full().padding(12.0).gap(10.0).center_y().radius(14.0).continuous_corners().fill(ui::toast_fill())
         .role("status").label(words.clone())
-        .child(text(words).font(TextStyle::new(13.0, 560.0)).color(Color::WHITE).wrap().grow(1.0).min_w(0.0))
-        .children(action))
+        .child(text(words).font(TextStyle::new(13.0, 560.0)).color(Color::WHITE).wrap().grow(1.0).min_w(0.0)))
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -445,7 +597,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // `renderPage`, the restart a first install needs.
     let welcome = s.snap.prefs.first_run && page != Page::Legal;
     let service = &s.snap.service;
-    let restart = !welcome && service.restart_pending && page != Page::Legal;
+    let restart = !welcome && service.restart_pending && !s.restart_deferred && page != Page::Legal;
     let blocked = welcome || restart;
     // The titlebar spans the whole width; the rest keeps the 18-point margins.
     // Starts under the floating bar and scrolls beneath it.
@@ -456,15 +608,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         (Page::Pair, ..) => content = content.children(pages::pair_guide(&p)),
         (Page::Controls, d, Some(live)) => content = content.children(pages::controls(live, d, &p)),
         (Page::Hearing, _, Some(live)) => content = content.children(pages::hearing(live, &p)),
-        (Page::Windows, d, _) => content = content.children(pages::windows(d, &s.snap.prefs, &s.snap.service, &p)),
+        (Page::History, ..) => content = content.children(pages::history_page(&s.timeline, &p)),
+        (Page::Windows, d, _) => content = content.children(pages::windows(s, d, live, &p)),
         (Page::Hotkeys, ..) => content = content.children(pages::hotkeys(&s.snap.prefs, &s.snap.pairs, limited, s.recording, &p)),
         (Page::Language, ..) => content = content.children(pages::language(&s.snap.prefs, &p)),
         (Page::Legal, ..) => content = content.children(pages::legal(&p)),
         (Page::Mixer, ..) => content = content.children(pages::mixer(&s.snap.mixer, &p)),
+        (Page::AudioSources, ..) => content = content.children(pages::audio_sources(&s.snap, &p)),
+        (Page::SpatialDiag, _, live) => content = content.children(pages::spatial_diag(&s.snap, live, &p)),
         (Page::MicModes, d, _) => content = content.children(pages::mic_modes(&s.snap.mic, d, &p)),
         (Page::Enhancement, ..) => content = content.children(pages::enhancement(&s.snap.mic, &p)),
         (_, Some(d), _) => {
-            content = content.children(limited.then(|| pages::limited_note(&p))).children(pages::update_note(service, &p))
+            content = content.children(pages::adapter_note(s, &p)).children(pages::update_note(service, &p, s.spinner_time))
                 .children(pages::pair_picker(&s.snap.pairs, d.address, &p)).child(device_card(s, d, &p));
             if let Some(live) = live.filter(|_| !limited) {
                 let max = popup::art_of(d.model.art) == "max";
@@ -476,14 +631,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             content = content.children(pages::more(live.filter(|_| !limited), limited, &p));
         }
         (_, None, _) => {
-            content = content.children(limited.then(|| pages::limited_note(&p))).children(pages::update_note(service, &p))
+            content = content.children(pages::adapter_note(s, &p)).children(pages::update_note(service, &p, s.spinner_time))
                 .child(no_pairs(&p)).children(pages::more(None, limited, &p));
         }
     }
     if page == Page::Home && !blocked {
         content = content.child(pages::legal_foot());
     }
-    let scroller = col().key("scroller").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(content);
+    let scroller = col().key(format!("scroller-{page:?}")).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(content);
     el().key("root").w_full().h_full()
         .on_window_focus(|_: &mut State, focused, tx| {
             // In the background no animation advances (none costs frames there).
@@ -519,6 +674,8 @@ fn demo_state() -> State {
             name: "AirPods Pro".into(),
             model,
             conn: Conn::Connected,
+            link_up: true,
+            open_error: None,
             hands_free_off: true,
             stereo_mic: true,
             low_latency: true,
@@ -529,20 +686,26 @@ fn demo_state() -> State {
         }],
         mic: demo_mic(),
         mixer: demo_mixer(),
-        prefs: backend::Prefs { case_popup: true, connect_on_open: false, heart_overlay: Default::default(), language: "system".into(), startup: false, first_run: false, theme: theme_arg(), hotkeys: Default::default() },
+        prefs: backend::Prefs { case_popup: true, language: "system".into(), theme: theme_arg(), ..Default::default() },
         attached: Some(address),
         live: Some(Live {
             caps: model.capabilities,
             listening_mode: Some(ListeningMode::Adaptive),
+            mode_hint: None,
+            mode_pending: false,
             left: bat(85, false),
             right: bat(90, false),
             case: bat(65, true),
             headphone: Battery::default(),
+            battery_cached: false,
             buds_in_case: false,
             left_in_ear: Some(true),
             right_in_ear: Some(true),
             heart_rate: Some(72),
             heart_rate_on: true,
+            heart_suggestion: Some(wair_core::device::HeartEar::Right),
+            heart_status: wair_core::device::HeartRateStatus::Streaming,
+            heart_inferred: None,
             ear_detection: Some(true),
             conversation_awareness: Some(true),
             personalized_volume: Some(false),
@@ -551,12 +714,14 @@ fn demo_state() -> State {
             mic_side: Some(MicSide::Automatic),
             press_speed: Some(0),
             hold_duration: Some(1),
+            adaptive_strength: Some(50),
             tone_volume: Some(70),
             stem_modes: Some(StemModes::DEFAULT.0 | StemModes::ADAPTIVE),
             hearing_aid_enrolled: Some(true),
             hearing_aid_enabled: false,
             media_assist_media: Some(true),
             media_assist_calls: Some(false),
+            ..Live::default()
         }),
         ..Snapshot::default()
     };
@@ -569,12 +734,37 @@ fn demo_state() -> State {
         Some("legal") => Page::Legal,
         Some("pair") => Page::Pair,
         Some("mixer") => Page::Mixer,
+        Some("sources") => Page::AudioSources,
+        Some("spatial-diag") => Page::SpatialDiag,
         Some("micmodes") => Page::MicModes,
         Some("enhancement") => Page::Enhancement,
         Some("hotkeys") => Page::Hotkeys,
+        Some("history") => Page::History,
         _ => Page::Home,
     };
     let mut s = State { page, ..state_from(snap) };
+    s.timeline.demo = true;
+    if args.iter().any(|a| a == "--wear") {
+        s.open_settings.insert("wear");
+        if let Some(live) = &mut s.snap.live { live.wear = wear::demo(); }
+    }
+    if args.iter().any(|a| a == "--history-detail") { s.timeline.demo_detail(); }
+    if args.iter().any(|a| a == "--battery-details") {
+        s.open_settings.insert("battery-details");
+        let mut initial = s.snap.clone();
+        if let Some(live) = &mut initial.live {
+            live.left = bat(96, false);
+            live.right = bat(98, false);
+            live.case = bat(42, true);
+        }
+        s.battery_stats = Default::default();
+        s.battery_stats.observe(&initial);
+        s.battery_stats.observe(&s.snap);
+        s.battery_stats.demo_forecast();
+    }
+    s.battery_stats.demo();
+    if args.iter().any(|a| a == "--updates") { s.open_settings.insert("updates"); }
+    if args.iter().any(|a| a == "--heart") { s.open_settings.insert("heart"); }
     s.snap.prefs.first_run = args.iter().any(|a| a == "--first-run");
     // The heart-rate overlay switched on: its settings, and the overlay itself once one changes.
     s.snap.prefs.heart_overlay.enabled = args.iter().any(|a| a == "--heart");
@@ -585,6 +775,8 @@ fn demo_state() -> State {
             name: "AirPods Max".into(),
             model: max,
             conn: Conn::NotConnected,
+            link_up: false,
+            open_error: None,
             hands_free_off: false,
             stereo_mic: false,
             low_latency: false,
@@ -604,6 +796,34 @@ fn demo_state() -> State {
         s.snap.mixer = backend::MixerView { enabled: true, ..Default::default() };
     }
     demo_service(&mut s, args.iter().position(|a| a == "--service").and_then(|i| args.get(i + 1)).map(String::as_str));
+    if args.iter().any(|a| a == "--remote-output") { s.snap.route = Some(backend::Playback::Remote); }
+    s.snap.playback = match args.iter().position(|a| a == "--playback").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        Some("missing") => Some(backend::Playback::Disconnected),
+        Some("other") => Some(backend::Playback::OtherOutput),
+        Some("silent") => Some(backend::Playback::Silent),
+        _ => None,
+    };
+    if args.iter().any(|a| a == "--demo-transfer") {
+        let v = &mut s.snap.audio_sources;
+        if args.iter().any(|a| a == "--demo-tray-receiver") {
+            v.airplay = backend::AirPlayState::Stopped;
+            v.route.receiver_pids.push(1);
+        } else {
+            v.airplay = backend::AirPlayState::Running;
+        }
+        v.route.output = "AirPods Pro".into();
+        v.route.percent = Some(35);
+        v.route.bonjour = true;
+        v.devices.push(backend::AudioSourceItem { name: "iPhone".into(), id: "demo".into(), status: backend::AudioSourceStatus::Connected });
+        v.route.bluetooth.push(wair_win::audio::PhoneLevel { name: "iPhone".into(), gain: Some((0,9)), muted: false });
+    }
+    if args.iter().any(|a| a == "--demo-download") {
+        s.snap.audio_sources.airplay = backend::AirPlayState::Downloading(63);
+    }
+    if args.iter().any(|a| a == "--demo-mode") && let Some(live) = s.snap.live.as_mut() {
+        live.mode_hint = live.listening_mode.take();
+        live.mode_pending = true;
+    }
     // A shortcut of every kind on the Hotkeys page.
     if s.page == Page::Hotkeys {
         use wair_core::settings::Shortcut;
@@ -623,7 +843,7 @@ fn demo_state() -> State {
         }
     }
     s.toast = match args.iter().position(|a| a == "--toast").and_then(|i| args.get(i + 1)).map(String::as_str) {
-        Some("native") => Some((Toast::BluetoothNative, Instant::now())),
+        Some("adapter") => Some((Toast::AdapterReady, Instant::now())),
         Some("update") => Some((Toast::UpdateFailed("D2"), Instant::now())),
         Some("down") => Some((Toast::ServiceDown, Instant::now())),
         _ => None,
@@ -642,9 +862,32 @@ fn demo_service(s: &mut State, which: Option<&str>) {
     svc.update.checked = true;
     let available = |svc: &mut backend::ServiceView, status| {
         svc.update.available = "1.4.0".into();
+        svc.update.progress = Some(if status == UpdateStatus::Downloading { 64 } else { 100 });
         svc.update.status = status;
     };
     match which {
+        Some("native" | "closed" | "takeover" | "starting" | "control") => {
+            svc.state = Some(match which {
+                Some("starting") => Service::Starting,
+                Some("control") => Service::Running,
+                _ => Service::Native,
+            });
+            s.snap.attached = None;
+            s.snap.live = None;
+            if let Some(pair) = s.snap.pairs.first_mut() {
+                pair.link_up = matches!(which, Some("native" | "control"));
+                pair.conn = if pair.link_up { Conn::AttachFailed } else { Conn::NotConnected };
+                pair.open_error = (which == Some("control")).then_some(if std::env::args().any(|a| a == "--busy-control") { 170 } else { 1167 });
+            }
+            if which == Some("takeover") { s.takeover = pages::Takeover::Confirm; }
+        }
+        Some(k @ ("service-stopped" | "service-pipe" | "service-missing")) => {
+            svc.state = Some(Service::NotRunning);
+            svc.detail = match k { "service-stopped" => "stopped:1067", "service-missing" => "missing", _ => "pipe:2" }.into();
+            s.snap.attached = None;
+            s.snap.live = None;
+            for pair in &mut s.snap.pairs { pair.conn = Conn::AttachFailed; }
+        }
         Some("restart") => svc.restart_pending = true,
         Some("confirm") => {
             svc.restart_pending = true;
@@ -666,6 +909,7 @@ fn demo_service(s: &mut State, which: Option<&str>) {
             }
         }
         Some("update") => available(svc, UpdateStatus::Idle),
+        Some("checking") => svc.update.status = UpdateStatus::Checking,
         Some("downloading") => available(svc, UpdateStatus::Downloading),
         Some("ready") => available(svc, UpdateStatus::Ready),
         _ => {}
@@ -700,27 +944,28 @@ fn demo_mic() -> backend::MicView {
 /// unplugged.
 fn demo_mixer() -> backend::MixerView {
     use wair_audio::mixer::MixerState;
-    let item = |id: &str, name: &str, input: bool, state: MixerState, on: bool, volume: i32| backend::MixerItem {
+    let item = |id: &str, label: &str, input: bool, state: MixerState, on: bool, volume: i32| backend::MixerItem {
         id: id.into(),
-        name: name.into(),
+        name: t(label),
         input,
         state,
         on,
         volume,
     };
     backend::MixerView {
+        eq: [0; 3],
         available: true,
         enabled: true,
         hide_disconnected: false,
         hide_disabled: false,
         devices: vec![
-            item("in-usb", "Microphone (USB Audio Device)", true, MixerState::Active, true, 80),
-            item("in-wair", "wair-pods Microphone", true, MixerState::Active, false, 100),
-            item("in-line", "Line In (Realtek Audio)", true, MixerState::Unplugged, false, 100),
-            item("in-mix", "Stereo Mix (Realtek Audio)", true, MixerState::Disabled, false, 100),
-            item("out-usb", "Headphones (USB DAC)", false, MixerState::Active, false, 100),
-            item("out-speakers", "Speakers (Realtek Audio)", false, MixerState::Active, true, 45),
-            item("out-hdmi", "Monitor (HDMI Audio)", false, MixerState::Unplugged, false, 100),
+            item("in-usb", "demo.usbMic", true, MixerState::Active, true, 80),
+            item("in-wair", "demo.appMic", true, MixerState::Active, false, 100),
+            item("in-line", "demo.lineIn", true, MixerState::Unplugged, false, 100),
+            item("in-mix", "demo.stereoMix", true, MixerState::Disabled, false, 100),
+            item("out-usb", "demo.headphones", false, MixerState::Active, false, 100),
+            item("out-speakers", "demo.speakers", false, MixerState::Active, true, 45),
+            item("out-hdmi", "demo.monitor", false, MixerState::Unplugged, false, 100),
         ],
     }
 }
@@ -733,7 +978,29 @@ fn state_from(snap: Snapshot) -> State {
 
 /// Clears the toast once its time is up.
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let spinning = shown(s).is_some_and(|d| d.conn == Conn::Connecting);
+    if !s.snap.service.restart_pending {
+        s.restart_deferred = false;
+        s.restart_confirm = false;
+    }
+    if s.page == Page::AudioSources && let Some(core) = backend::get() {
+        let interval = Duration::from_secs(2);
+        let elapsed = s.transfer_checked.map_or(interval, |at| at.elapsed());
+        if elapsed >= interval {
+            s.transfer_checked = Some(Instant::now());
+            core.probe_transfer(None);
+            tx.wake_after(interval);
+        } else {
+            tx.wake_after(interval - elapsed);
+        }
+    }
+    let changed = s.timeline.poll_transfer(tx);
+    let update_visible = match s.page {
+        Page::Windows => s.open_settings.contains("updates"),
+        Page::Home => s.snap.service.update_note(),
+        _ => false,
+    };
+    let spinning = shown(s).is_some_and(|d| d.conn == Conn::Connecting)
+        || (update_visible && s.snap.service.update_busy());
     if spinning {
         s.spinner_time = clock;
         tx.wake_after(Duration::ZERO);
@@ -745,27 +1012,27 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         }
         Some((_, at)) => {
             tx.wake_after(TOAST_FOR.saturating_sub(at.elapsed()));
-            spinning
+            spinning || changed
         }
-        None => spinning,
+        None => spinning || changed,
     }
 }
 
 // ---- tray -------------------------------------------------------------------------------------
 
 const DEMOS: [(&str, &str, Demo); 5] = [
-    ("demo-case", "Popup demo: case opened", Demo::CaseOpen),
-    ("demo-nearby", "Popup demo: AirPods nearby", Demo::Nearby),
-    ("demo-max", "Popup demo: AirPods Max nearby", Demo::NearbyMax),
-    ("demo-several", "Popup demo: several nearby", Demo::Several),
-    ("demo-fail", "Popup demo: connection fails", Demo::Fails),
+    ("demo-case", "demo.caseOpen", Demo::CaseOpen),
+    ("demo-nearby", "demo.nearby", Demo::Nearby),
+    ("demo-max", "demo.nearbyMax", Demo::NearbyMax),
+    ("demo-several", "demo.several", Demo::Several),
+    ("demo-fail", "demo.fails", Demo::Fails),
 ];
 
 fn tray_menu() -> Vec<TrayItem> {
     let mut items = vec![TrayItem::action("open", t("tray.open")), TrayItem::Separator];
     // The popup demos are for looking at the popups without a pair: `--demo` only.
     if std::env::args().any(|a| a == "--demo") {
-        items.extend(DEMOS.iter().map(|(id, title, _)| TrayItem::action(*id, *title)));
+        items.extend(DEMOS.iter().map(|(id, title, _)| TrayItem::action(*id, t(title))));
         items.push(TrayItem::Separator);
     }
     items.extend([
@@ -795,10 +1062,41 @@ fn idle_glyph() -> tray_glyph::Glyph {
     }
 }
 
+// Rune reports each button release as an activation. Consume a pair only once.
+fn tray_double_click(last: &mut Option<Instant>, now: Instant, interval: Duration) -> bool {
+    if last.take().is_some_and(|first| now.duration_since(first) <= interval) {
+        return true;
+    }
+    *last = Some(now);
+    false
+}
+
+#[test]
+fn tray_double_click_pairs_only_consecutive_clicks_within_the_interval() {
+    let start = Instant::now();
+    let mut last = None;
+    let mut click = |ms| tray_double_click(&mut last, start + Duration::from_millis(ms), Duration::from_millis(500));
+    assert!(!click(0));
+    assert!(!click(501));
+    assert!(click(1001));
+    assert!(!click(1100));
+}
+
 fn create_tray(app: AppHandle<State>) -> Option<Tray> {
     let icon = tray_glyph::icon(idle_glyph());
-    let tray = Tray::new(TraySpec::new(APP_ID, "wair-pods", icon).tooltip("wair-pods").menu(tray_menu()), move |event| match event {
-        TrayEvent::Activate { .. } => popup::toggle(),
+    let last_click = Mutex::new(None);
+    let tray = Tray::new(TraySpec::new(APP_ID, APP_TITLE, icon).tooltip(APP_TITLE).menu(tray_menu()), move |event| match event {
+        TrayEvent::Activate { .. } => {
+            let double = tray_double_click(&mut last_click.lock().unwrap_or_else(|e| e.into_inner()),
+                                           Instant::now(), wair_win::pointer::double_click_time());
+            if double {
+                popup::close_panel();
+                app.open();
+            } else {
+                popup::toggle();
+            }
+        }
+        TrayEvent::MenuOpened => *last_click.lock().unwrap_or_else(|e| e.into_inner()) = None,
         TrayEvent::Menu(id) => match id.as_str() {
             "open" => app.open(),
             "startup" => {
@@ -848,7 +1146,7 @@ fn start_tray(app: AppHandle<State>) {
                     if !pending {
                         pending = true;
                         let want = TRAY_WANT.lock().unwrap_or_else(|e| e.into_inner());
-                        tray.set_tooltip(want.as_ref().map_or("wair-pods", |(_, tip)| tip.as_str()));
+                        tray.set_tooltip(want.as_ref().map_or(APP_TITLE, |(_, tip)| tip.as_str()));
                         continue;
                     }
                 }
@@ -868,7 +1166,8 @@ fn start_tray(app: AppHandle<State>) {
 
 /// The battery in the tray follows each snapshot.
 fn tray_follow(snap: &backend::Snapshot) {
-    let look = tray_glyph::for_snapshot(snap, wair_win::theme::taskbar_uses_light());
+    let mut look = tray_glyph::for_snapshot(snap, wair_win::theme::taskbar_uses_light());
+    look.1 = format!("{APP_TITLE}\n{}", look.1);
     *TRAY_WANT.lock().unwrap_or_else(|e| e.into_inner()) = Some(look);
     show_tray_look();
 }
@@ -903,8 +1202,15 @@ fn show_demo(demo: Demo) {
 /// Starts the core and feeds its snapshots and failures to the windows.
 /// `--lang <code>` picks the interface language over the settings' one.
 fn lang_arg() -> Option<String> {
-    let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == "--lang").and_then(|i| args.get(i + 1).cloned())
+    let mut args = std::env::args().skip(1);
+    args.find(|arg| arg == "--lang")?;
+    let choice = args.next()?;
+    let choice = choice.trim();
+    (!choice.is_empty() && !choice.starts_with('-')).then(|| choice.to_owned())
+}
+
+fn startup_language() -> String {
+    lang_arg().or_else(SettingsStore::preferred_language).unwrap_or_else(|| "system".into())
 }
 
 /// `--theme light|dark|auto` for the demo.
@@ -932,11 +1238,15 @@ fn start_backend(main: AppHandle<State>) {
     core.subscribe(tray_follow);
     core.subscribe(hotkeys::track);
     core.subscribe(external::follow);
+    external::start_control(core);
     core.subscribe(heart_overlay::follow);
     let quit = main.clone();
     core.on_exit(move || quit.quit());
-    core.on_toast(move |t, _| {
+    core.on_toast(move |t, address| {
         main.update(move |s, tx| {
+            if t == Toast::RetryFailed { s.takeover = pages::Takeover::Idle; }
+            if matches!(t, Toast::ConnectFailed | Toast::ControlUnavailable)
+                && (s.snap.attached == Some(address) || s.snap.service.control_blocked()) { return; }
             s.toast = Some((t, Instant::now()));
             tx.wake_after(TOAST_FOR);
         });
@@ -946,6 +1256,19 @@ fn start_backend(main: AppHandle<State>) {
 fn main() {
     wair_win::console::attach_parent();
     logging::init();
+    if std::env::args().any(|arg| arg == "--setup-language") {
+        if SettingsStore::preferred_language().is_none()
+            && let Some(language) = lang_arg()
+            && let Err(error) = SettingsStore::save_language(&language)
+        {
+            log::warn!("setup language: {error}");
+        }
+        return;
+    }
+    if std::env::args().any(|a| a == "--backup-before-uninstall") {
+        i18n::init(&startup_language());
+        std::process::exit(if history::backup_before_uninstall() { 0 } else { 1 });
+    }
     // Title bar, taskbar and Alt+Tab icon of every window opened from here on.
     if let Err(e) = rune::set_app_icon(include_bytes!("../assets/app-icon-256.png").as_slice()) {
         log::warn!("app icon: {e}");
@@ -963,9 +1286,35 @@ fn main() {
     let startup = std::env::args().any(|a| a == "--startup");
     // One running app: a second launch hands its arguments to this one and ends.
     if !demo && !headless && !rune::single_instance(APP_ID) {
-        log::info!("another wair-pods runs; arguments handed to it");
+        log::info!("another super-airpods instance runs; arguments handed to it");
         return;
     }
+    let live = !demo && (!headless || std::env::args().any(|a| a == "--live"));
+    let _instance = if live {
+        match wair_win::instance::claim(startup) {
+            Ok(Some(guard)) => {
+                logging::diagnostic("frontend started");
+                Some(guard)
+            }
+            result => {
+                let key = match result {
+                    Err(e) => {
+                        logging::diagnostic(&format!("instance lock failed: {e}"));
+                        "status.instanceError"
+                    }
+                    _ => {
+                        logging::diagnostic("duplicate or secondary startup skipped");
+                        "status.instanceBusy"
+                    }
+                };
+                if !startup && !headless {
+                    i18n::init(&startup_language());
+                    wair_win::instance::notice(&t(key));
+                }
+                return;
+            }
+        }
+    } else { None };
     if !demo && !headless {
         match wair_win::startup::adopt_legacy() {
             Ok(true) => log::info!("startup: the C# app's Run value moved to wair-pods"),
@@ -973,8 +1322,11 @@ fn main() {
             Err(e) => log::warn!("startup: the C# app's Run value not moved: {e}"),
         }
     }
+    if !live {
+        i18n::init(&startup_language());
+    }
     let make: fn() -> State = if demo { demo_state } else { state };
-    let spec = AppSpec { setup: Some(setup), poll: Some(poll), ..AppSpec::new("wair-pods", (400.0, 880.0), make, view) };
+    let spec = AppSpec { setup: Some(setup), poll: Some(poll), ..AppSpec::new(APP_TITLE, (400.0, 880.0), make, view) };
     let mut app = App::new(spec)
         .titlebar(Titlebar::new(TITLEBAR))
         // The Hotkeys page shows the modifiers held while it records.
@@ -1003,7 +1355,7 @@ fn main() {
         app = app.windowless();
     }
     let overlay = app.overlay(
-        OverlaySpec::new("wair-pods popup", popup::WINDOW, popup::view)
+        OverlaySpec::new("super-airpods popup", popup::WINDOW, popup::view)
             .options(OverlayOptions {
                 display: DisplayTarget::Primary,
                 placement: Some(OverlayPlacement::Edge { edge: rune::ScreenEdge::Bottom, margin: 0.0, align: Align::End, inset: 0.0 }),
@@ -1023,7 +1375,7 @@ fn main() {
     );
     popup::HANDLE.set(overlay).ok();
     let osd_overlay = app.overlay(
-        OverlaySpec::new("wair-pods osd", osd::WINDOW, osd::view)
+        OverlaySpec::new("super-airpods osd", osd::WINDOW, osd::view)
             .options(OverlayOptions {
                 display: DisplayTarget::Primary,
                 placement: Some(OverlayPlacement::Edge { edge: rune::ScreenEdge::Bottom, margin: 0.0, align: Align::Center, inset: 0.0 }),
@@ -1040,7 +1392,7 @@ fn main() {
     );
     osd::HANDLE.set(osd_overlay).ok();
     let heart = app.overlay(
-        OverlaySpec::new("wair-pods heart", heart_overlay::WINDOW, heart_overlay::view)
+        OverlaySpec::new(wair_win::heart_window::TITLE, heart_overlay::WINDOW, heart_overlay::view)
             .options(OverlayOptions {
                 display: DisplayTarget::Primary,
                 placement: Some(OverlayPlacement::Edge { edge: rune::ScreenEdge::Top, margin: heart_overlay::MARGIN, align: Align::End, inset: heart_overlay::MARGIN }),
@@ -1060,10 +1412,8 @@ fn main() {
     let opener = handle.clone();
     popup::OPEN_MAIN.set(Box::new(move || opener.open())).ok();
     // Headless snapshots and scenes run without the core, unless asked for with --live.
-    if !demo && (std::env::args().any(|a| a == "--live") || !std::env::args().any(|a| a == "--snap" || a == "--scene")) {
+    if live {
         start_backend(handle.clone());
-    } else {
-        i18n::init(&lang_arg().unwrap_or_else(|| "system".into()));
     }
     // A windowless startup must not depend on the first window's ready callback.
     if !headless && !demo {

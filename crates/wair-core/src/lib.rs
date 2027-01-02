@@ -17,6 +17,7 @@
 
 pub mod aap;
 pub mod connection;
+pub mod control;
 pub mod device;
 pub mod glance;
 pub mod jitter;

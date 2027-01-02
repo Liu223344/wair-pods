@@ -14,6 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use wair_core::jitter::Jitter;
+pub(crate) use wair_ipc::mic::serial_of;
+use wair_ipc::mic::{PID, VID, usb_device};
 
 use crate::radio_driver;
 use crate::realtime::AudioThread;
@@ -21,9 +23,6 @@ use crate::registry::Key;
 use crate::usbip::{self, CMD_SUBMIT, CMD_UNLINK, ECONNRESET, EPIPE, NO_ISO, u32_at};
 use crate::winusb::{self, IsoResult};
 
-pub(crate) const VID: u16 = 0x1209;
-/// pid.codes shared test PID.
-pub(crate) const PID: u16 = 0x0001;
 const RATE: u32 = 48000;
 /// Feature unit 2's volume range: -60..0 dB in 1/256 dB.
 const MIN_VOLUME: i16 = -60 * 256;
@@ -64,9 +63,6 @@ pub(crate) struct MicDevice {
     setup: Mutex<Setup>,
     capture_changed: Mutex<Option<CaptureChanged>>,
 }
-
-/// The serial of a pair's mic: "WPODS" and the address.
-pub(crate) fn serial_of(address: u64) -> String { format!("WPODS{address:012X}") }
 
 /// One iso IN transfer waiting for its time.
 struct Job {
@@ -440,8 +436,6 @@ fn wait_until(due: Instant) {
         thread::sleep((due - now).max(Duration::from_millis(1)));
     }
 }
-
-fn usb_device() -> String { format!(r"USB\VID_{VID:04X}&PID_{PID:04X}") }
 
 /// Forgets Windows' device nodes of the mic with `serial`, so the next attach gets a fresh
 /// endpoint with the new name instead of Windows' cached one.

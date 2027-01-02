@@ -3,6 +3,12 @@
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
+pub fn double_click_time() -> std::time::Duration {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+    // SAFETY: reads the current user's double-click interval without any arguments.
+    std::time::Duration::from_millis(unsafe { GetDoubleClickTime() }.into())
+}
+
 /// The pointer in physical pixels of the virtual screen; `None` while another desktop (the lock
 /// screen) has it.
 pub fn position() -> Option<(i32, i32)> {

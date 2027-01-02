@@ -7,6 +7,14 @@ pub const DEVICE: u8 = 0x10;
 pub const PCM: u8 = 0x11;
 pub const CAPTURE: u8 = 0x12;
 
+/// The virtual USB device's test PID is shared. Its serial identifies one pair.
+pub const VID: u16 = 0x1209;
+pub const PID: u16 = 0x0001;
+
+pub fn usb_device() -> String { format!(r"USB\VID_{VID:04X}&PID_{PID:04X}") }
+
+pub fn serial_of(address: u64) -> String { format!("WPODS{address:012X}") }
+
 /// Flag of [`ToService::Device`]: the name came from the AirPods (else it is Windows' name, used
 /// only while the service has none).
 pub const FLAG_NAME_REPORTED: u8 = 1;

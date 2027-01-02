@@ -21,6 +21,7 @@ use windows_sys::Win32::Devices::Properties::{
 };
 use windows_sys::Win32::Foundation::{CloseHandle, DEVPROPKEY, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::core::GUID;
 
 use crate::wide;
@@ -79,6 +80,13 @@ impl PairedDevice {
     }
 }
 
+/// A pair can be remembered on more than one radio. Keep the original choice
+/// for offline devices, but prefer the radio carrying the live connection.
+fn prefer_connected<T>(mut pairs: impl Iterator<Item = T>, connected: impl Fn(&T) -> bool) -> Option<T> {
+    let first = pairs.next()?;
+    if connected(&first) { Some(first) } else { pairs.find(connected).or(Some(first)) }
+}
+
 /// Finds a paired device on any radio, without paging.
 pub fn find_paired(address: u64) -> Option<PairedDevice> {
     let params = BLUETOOTH_FIND_RADIO_PARAMS { dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32 };
@@ -88,22 +96,40 @@ pub fn find_paired(address: u64) -> Option<PairedDevice> {
     if find.is_null() {
         return None;
     }
-    let found = loop {
+    let mut first = true;
+    let pairs = std::iter::from_fn(|| loop {
+        // SAFETY: the find handle is open. The first radio was returned above.
+        if !first && unsafe { BluetoothFindNextRadio(find, &mut radio) } == 0 {
+            return None;
+        }
+        first = false;
         let radio_handle = Handle(radio);
         let mut info = device_info(address);
         // SAFETY: the radio is open; info is sized.
         if unsafe { BluetoothGetDeviceInfo(radio_handle.0, &mut info) } == ERROR_SUCCESS {
-            break Some(PairedDevice { radio: radio_handle, info });
+            return Some(PairedDevice { radio: radio_handle, info });
         }
-        drop(radio_handle);
-        // SAFETY: the find handle is open.
-        if unsafe { BluetoothFindNextRadio(find, &mut radio) } == 0 {
-            break None;
-        }
-    };
+    });
+    let found = prefer_connected(pairs, PairedDevice::connected);
     // SAFETY: the find handle is open.
     unsafe { BluetoothFindRadioClose(find) };
     found
+}
+
+/// bthioctl.h: BTH_CTL(3) takes a BTH_ADDR and leaves the pairing intact.
+pub(crate) fn disconnect_device(address: u64) -> io::Result<()> {
+    const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041_000C;
+    let device = find_paired(address).filter(PairedDevice::connected)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "no connected Bluetooth radio for the pair"))?;
+    let mut returned = 0;
+    // SAFETY: the radio, 64-bit address and byte count live through this synchronous request.
+    let ok = unsafe {
+        DeviceIoControl(
+            device.radio.0, IOCTL_BTH_DISCONNECT_DEVICE, ptr::from_ref(&address).cast(), size_of::<u64>() as u32,
+            ptr::null_mut(), 0, &mut returned, ptr::null_mut(),
+        )
+    };
+    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// Whether the device is connected through the radio at `radio_path`.
@@ -116,33 +142,47 @@ fn connected_through(radio_path: &str, address: u64) -> bool {
 
 // ---- Hands-Free ----
 
+// Both representations of invalid argument can mean a raced state change.
+fn hands_free_result(result: u32, enabled: bool, current: Option<bool>) -> u32 {
+    if current == Some(enabled) && (!enabled || matches!(result, E_INVALIDARG | ERROR_INVALID_PARAMETER)) {
+        ERROR_SUCCESS
+    } else if result == E_INVALIDARG {
+        ERROR_INVALID_PARAMETER // transient, handled by the connection manager
+    } else {
+        result
+    }
+}
+
 /// Turns the paired device's Hands-Free service on or off. `changing` runs just before Windows is
 /// asked to change it (not when it already is in that state). Errors carry the Win32 code; 1168
 /// when the device is not paired on any radio.
 pub fn set_hands_free(address: u64, enabled: bool, changing: &mut dyn FnMut()) -> io::Result<()> {
     let device = find_paired(address).ok_or_else(|| io::Error::from_raw_os_error(ERROR_NOT_FOUND as i32))?;
-    if hands_free_enabled(&device).ok() == Some(enabled) {
-        return Ok(());
+    match hands_free_enabled(&device) {
+        Ok(current) if current == enabled => return Ok(()),
+        // Never disable on a failed last-minute verification during service enumeration.
+        Err(code) if !enabled => return Err(io::Error::from_raw_os_error(code as i32)),
+        _ => {}
     }
     changing();
     // SAFETY: the radio is open; info and the GUID outlive the call.
     let result = unsafe { BluetoothSetServiceState(device.radio.0, &device.info, &HANDS_FREE, u32::from(enabled)) };
     // Windows may report the state already applied as E_INVALIDARG, or race the state query and
     // return ERROR_INVALID_PARAMETER; the requested state is confirmed before the latter counts as done.
-    if result == ERROR_SUCCESS || result == E_INVALIDARG {
+    if result == ERROR_SUCCESS {
         return Ok(());
     }
     let now = hands_free_enabled(&device);
-    if (result == ERROR_INVALID_PARAMETER || !enabled) && now.as_ref().ok() == Some(&enabled) {
+    let result = hands_free_result(result, enabled, now.ok());
+    if result == ERROR_SUCCESS {
         return Ok(());
     }
     log::warn!("hands-free {}: Windows answered {result:#X} (state query {now:?})", if enabled { "enable" } else { "disable" });
     Err(io::Error::from_raw_os_error(result as i32))
 }
 
-/// Whether Windows' Hands-Free service is on for the paired device; false when it is not paired
-/// or the query fails.
-pub fn hands_free_on(address: u64) -> bool { find_paired(address).is_some_and(|d| hands_free_enabled(&d) == Ok(true)) }
+/// Unknown when the device or its list of enabled services cannot be read.
+pub fn hands_free_on(address: u64) -> Option<bool> { hands_free_enabled(&find_paired(address)?).ok() }
 
 /// Whether Hands-Free is among the device's enabled services; the error is the Win32 code.
 fn hands_free_enabled(device: &PairedDevice) -> Result<bool, u32> {
@@ -285,15 +325,18 @@ pub fn install_date(address: u64) -> Option<u64> {
 /// The container ID of the pair's present `BTHENUM\DEV_<address>` devnode, shared by its audio
 /// endpoints. Non-present entries from earlier pairings carry the same address and are skipped.
 pub fn container_id(address: u64) -> Option<GUID> {
-    device_ids(&entry_prefix(address), true).iter().find_map(|id| {
-        let node = locate(id, false)?;
-        let mut value = GUID::from_u128(0);
-        let mut kind = 0u32;
-        let mut size = size_of::<GUID>() as u32;
-        // SAFETY: the buffer is one GUID and `size` says so.
-        let r = unsafe { CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_ContainerId, &mut kind, (&raw mut value).cast(), &mut size, 0) };
-        (r == CR_SUCCESS && kind == DEVPROP_TYPE_GUID).then_some(value)
-    })
+    device_ids(&entry_prefix(address), true).iter().find_map(|id| device_container_id(id))
+}
+
+/// A present device's container, shared by its interfaces and audio endpoints.
+pub(crate) fn device_container_id(instance: &str) -> Option<GUID> {
+    let node = locate(instance, false)?;
+    let mut value = GUID::from_u128(0);
+    let mut kind = 0u32;
+    let mut size = size_of::<GUID>() as u32;
+    // SAFETY: the buffer is one GUID and `size` says so.
+    let r = unsafe { CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_ContainerId, &mut kind, (&raw mut value).cast(), &mut size, 0) };
+    (r == CR_SUCCESS && kind == DEVPROP_TYPE_GUID).then_some(value)
 }
 
 /// A container ID as the `windows` crate types it (`wair_audio::mixer::PairSource` takes this one).
@@ -354,6 +397,26 @@ mod tests {
     use super::*;
 
     const ID: &str = r"BTHENUM\{74EC2172-0BAD-4D01-8F77-997B2BE0722A}_VID&0001004c_PID&2024\7&1A2B3C4D&0&40DA5C668CB3_C00000000";
+
+    #[test]
+    fn first_offline_radio_does_not_hide_an_active_pair() {
+        let pick = |links: &[bool]| prefer_connected(links.iter().copied().enumerate(), |p| p.1).map(|p| p.0);
+        assert_eq!(pick(&[false, true]), Some(1));
+        assert_eq!(pick(&[true, true]), Some(0));
+        assert_eq!(pick(&[false, false]), Some(0));
+        assert_eq!(pick(&[false]), Some(0));
+        assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn hands_free_failure_requires_confirmation_before_reporting_stereo() {
+        for code in [E_INVALIDARG, ERROR_INVALID_PARAMETER] {
+            assert_eq!(hands_free_result(code, false, Some(true)), ERROR_INVALID_PARAMETER);
+            assert_eq!(hands_free_result(code, false, None), ERROR_INVALID_PARAMETER);
+            assert_eq!(hands_free_result(code, false, Some(false)), ERROR_SUCCESS);
+            assert_eq!(hands_free_result(code, true, Some(false)), ERROR_INVALID_PARAMETER);
+        }
+    }
 
     #[test]
     fn reads_service_instance_ids() {

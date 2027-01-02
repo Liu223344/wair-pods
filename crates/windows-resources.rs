@@ -3,7 +3,7 @@ use std::process::Command;
 use std::{env, fs};
 
 fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../windows-resources.rs");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         resources();
     }
@@ -12,19 +12,23 @@ fn main() {
 /// Icon (the app's) and version info, compiled with the Windows SDK's rc.exe and linked into the exe.
 /// Without the SDK the exe builds without them (a warning), so a dev build never breaks.
 fn resources() {
+    let file = concat!(env!("CARGO_PKG_NAME"), ".exe");
+    let description = match env!("CARGO_PKG_NAME") {
+        "wair-cli" => "super-airpods CLI and MCP server",
+        _ => "super-airpods Bluetooth service",
+    };
     let icon = Path::new("../wair-app/assets/app.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe (Windows SDK) not found: wair-service.exe has no icon or version info");
+        println!("cargo:warning=rc.exe (Windows SDK) not found: {file} has no icon or version info");
         return;
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let icon = fs::canonicalize(icon).expect("../wair-app/assets/app.ico");
-    let script =
-        format!("1 ICON \"{}\"\n{}", rc_path(&icon), version_info("wair-pods Bluetooth service", "wair-service.exe"));
-    let rc_file = out.join("service.rc");
-    let res = out.join("service.res");
-    fs::write(&rc_file, script).expect("write service.rc");
+    let script = format!("1 ICON \"{}\"\n{}", rc_path(&icon), version_info(description, file));
+    let rc_file = out.join("resources.rc");
+    let res = out.join("resources.res");
+    fs::write(&rc_file, script).expect("write resources.rc");
     match Command::new(&rc).args(["/nologo", "/fo"]).arg(&res).arg(&rc_file).status() {
         Ok(s) if s.success() => println!("cargo:rustc-link-arg-bins={}", res.display()),
         Ok(s) => panic!("{} failed ({s}) on {}", rc.display(), rc_file.display()),
@@ -58,12 +62,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "wair-pods"
+      VALUE "CompanyName", "super-airpods"
       VALUE "FileDescription", "{description}"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "{file_name}"
       VALUE "OriginalFilename", "{file_name}"
-      VALUE "ProductName", "wair-pods"
+      VALUE "ProductName", "super-airpods"
       VALUE "ProductVersion", "{version}"
     END
   END
