@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Наблизо има два чифта ваши AirPods.",
     "popup.multiSubThree": "Наблизо има три чифта ваши AirPods.",
     "popup.multiSubOther": "Ваши AirPods наблизо: {count}.",
+    "popup.wearRequired": "Сложете AirPods",
     "popup.connected": "Свързани",
     "popup.failedTitle": "Неуспешно свързване",
     "popup.failedBody": "Уверете се, че вашите AirPods са близо до компютъра, и опитайте отново.",
+    "popup.takeOut": "Извадете една от слушалките AirPods от кутията, за да се свържете.",
     "popup.tryAgain": "Опитай отново",
     "popup.nearbyA11y": "{name} са наблизо. Да се свържат ли?",
     "popup.metaLeft": "Л {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Изскачащ прозорец за кутията на AirPods",
     "windows.casePopupDesc": "Показва информация за батерията, когато отворите кутията на AirPods, които вече са свързани с този компютър.",
     "windows.connectOnOpen": "Свързване при отваряне на кутията",
-    "windows.connectOnOpenDesc": "Отварянето на кутията на AirPods близо до този компютър ги свързва с него, дори ако са свързани с друго устройство."
+    "windows.connectOnOpenDesc": "Отварянето на кутията на AirPods близо до този компютър ги свързва с него, дори ако са свързани с друго устройство.",
+    "windows.askConnect": "Питане преди свързване",
+    "windows.askConnectDesc": "Windows може сам да свърже вашите AirPods при отваряне на кутията. Когато това е включено, wair-pods прекъсва връзката, докато не натиснете „Свързване“."
   }
 }

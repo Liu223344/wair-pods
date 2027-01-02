@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "To af dine AirPods er i nærheden.",
     "popup.multiSubThree": "Tre af dine AirPods er i nærheden.",
     "popup.multiSubOther": "{count} af dine AirPods er i nærheden.",
+    "popup.wearRequired": "Tag dine AirPods på",
     "popup.connected": "Forbundet",
     "popup.failedTitle": "Kunne ikke oprette forbindelse",
     "popup.failedBody": "Sørg for, at dine AirPods er tæt på din pc, og prøv igen.",
+    "popup.takeOut": "Tag en AirPod ud af etuiet for at oprette forbindelse.",
     "popup.tryAgain": "Prøv igen",
     "popup.nearbyA11y": "{name} er i nærheden. Vil du oprette forbindelse?",
     "popup.metaLeft": "V {pct} %",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Pop op-vindue for AirPods-etui",
     "windows.casePopupDesc": "Vis batterioplysninger, når du åbner etuiet til AirPods, der allerede er forbundet til denne pc.",
     "windows.connectOnOpen": "Opret forbindelse, når etuiet åbnes",
-    "windows.connectOnOpenDesc": "Når du åbner etuiet til dine AirPods tæt på denne pc, forbindes de hertil, også selvom de er forbundet til en anden enhed."
+    "windows.connectOnOpenDesc": "Når du åbner etuiet til dine AirPods tæt på denne pc, forbindes de hertil, også selvom de er forbundet til en anden enhed.",
+    "windows.askConnect": "Spørg, før der oprettes forbindelse",
+    "windows.askConnectDesc": "Windows kan selv oprette forbindelse til dine AirPods, når etuiet åbnes. Når dette er slået til, afbryder wair-pods forbindelsen, indtil du trykker på “Opret forbindelse”."
   }
 }

@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "お使いのAirPodsが2台、近くにあります。",
     "popup.multiSubThree": "お使いのAirPodsが3台、近くにあります。",
     "popup.multiSubOther": "お使いのAirPodsが{count}台、近くにあります。",
+    "popup.wearRequired": "AirPodsを装着してください",
     "popup.connected": "接続しました",
     "popup.failedTitle": "接続できませんでした",
     "popup.failedBody": "AirPodsがPCの近くにあることを確認して、もう一度お試しください。",
+    "popup.takeOut": "接続するには、AirPodsの片方をケースから取り出してください。",
     "popup.tryAgain": "再試行",
     "popup.nearbyA11y": "{name}が近くにあります。接続しますか？",
     "popup.metaLeft": "左 {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPodsケースのポップアップ",
     "windows.casePopupDesc": "このPCに接続済みのAirPodsのケースを開くと、バッテリー情報を表示します。",
     "windows.connectOnOpen": "ケースを開いたら接続",
-    "windows.connectOnOpenDesc": "このPCの近くでAirPodsのケースを開くと、ほかのデバイスに接続中でもこのPCに接続します。"
+    "windows.connectOnOpenDesc": "このPCの近くでAirPodsのケースを開くと、ほかのデバイスに接続中でもこのPCに接続します。",
+    "windows.askConnect": "接続する前に確認",
+    "windows.askConnectDesc": "ケースを開くと、WindowsがAirPodsを自動的に接続することがあります。オンにすると、「接続」を押すまでwair-podsが接続を解除します。"
   }
 }

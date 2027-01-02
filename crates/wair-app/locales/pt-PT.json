@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Dois dos seus AirPods estão por perto.",
     "popup.multiSubThree": "Três dos seus AirPods estão por perto.",
     "popup.multiSubOther": "{count} dos seus AirPods estão por perto.",
+    "popup.wearRequired": "Coloque os AirPods",
     "popup.connected": "Ligado",
     "popup.failedTitle": "Não foi possível ligar",
     "popup.failedBody": "Certifique-se de que os AirPods estão perto do PC e tente novamente.",
+    "popup.takeOut": "Retire um AirPod da caixa para ligar.",
     "popup.tryAgain": "Tentar novamente",
     "popup.nearbyA11y": "Por perto: {name}. Ligar?",
     "popup.metaLeft": "E {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Janela da caixa dos AirPods",
     "windows.casePopupDesc": "Mostra informações da bateria ao abrir a caixa de AirPods já ligados a este PC.",
     "windows.connectOnOpen": "Ligar ao abrir a caixa",
-    "windows.connectOnOpenDesc": "Abrir a caixa dos AirPods perto deste PC liga-os aqui, mesmo que estejam ligados a outro dispositivo."
+    "windows.connectOnOpenDesc": "Abrir a caixa dos AirPods perto deste PC liga-os aqui, mesmo que estejam ligados a outro dispositivo.",
+    "windows.askConnect": "Perguntar antes de ligar",
+    "windows.askConnectDesc": "O Windows pode ligar os AirPods sozinho quando a caixa é aberta. Com esta opção, o wair-pods desliga-os até premir “Ligar”."
   }
 }

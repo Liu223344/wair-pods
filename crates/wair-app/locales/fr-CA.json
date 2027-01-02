@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Deux de vos AirPods sont à proximité.",
     "popup.multiSubThree": "Trois de vos AirPods sont à proximité.",
     "popup.multiSubOther": "{count} de vos AirPods sont à proximité.",
+    "popup.wearRequired": "Mettez vos AirPods",
     "popup.connected": "Connectés",
     "popup.failedTitle": "Connexion impossible",
     "popup.failedBody": "Assurez-vous que vos AirPods sont près de votre PC, puis réessayez.",
+    "popup.takeOut": "Sortez un AirPod de l’étui pour vous connecter.",
     "popup.tryAgain": "Réessayer",
     "popup.nearbyA11y": "{name} à proximité. Les connecter?",
     "popup.metaLeft": "G {pct} %",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Fenêtre de l’étui des AirPods",
     "windows.casePopupDesc": "Affiche les informations sur la batterie lorsque vous ouvrez l’étui d’AirPods déjà connectés à ce PC.",
     "windows.connectOnOpen": "Connecter à l’ouverture de l’étui",
-    "windows.connectOnOpenDesc": "Ouvrir l’étui de vos AirPods près de ce PC les connecte ici, même s’ils sont connectés à un autre appareil."
+    "windows.connectOnOpenDesc": "Ouvrir l’étui de vos AirPods près de ce PC les connecte ici, même s’ils sont connectés à un autre appareil.",
+    "windows.askConnect": "Demander avant de connecter",
+    "windows.askConnectDesc": "Windows peut connecter vos AirPods de lui-même à l’ouverture de l’étui. Avec cette option, wair-pods les déconnecte jusqu’à ce que vous cliquiez sur « Connecter »."
   }
 }

@@ -120,6 +120,7 @@ impl Page {
 }
 
 struct State {
+    spinner_time: f64,
     snap: Snapshot,
     page: Page,
     /// The pair the window shows; the attached one whenever that changes.
@@ -138,6 +139,7 @@ struct State {
 
 fn state() -> State {
     State {
+        spinner_time: 0.0,
         snap: Snapshot::default(),
         page: Page::Home,
         selected: None,
@@ -268,6 +270,7 @@ fn batteries(s: &State, d: &Pair, p: &ui::Pal) -> Option<El> {
         right: popup::bat_of(live.right),
         case: popup::bat_of(live.case),
         headphone: popup::bat_of(live.headphone),
+        take_out: false,
     };
     let any = [dev.left, dev.right, dev.case, dev.headphone].iter().any(Option::is_some);
     any.then(|| popup::battery_row(&dev, HOME_ART_W, p).py(4.0))
@@ -288,7 +291,7 @@ fn device_card(s: &State, d: &Pair, p: &ui::Pal) -> El {
         Conn::Connecting => row().key("connect").h(34.0).px(20.0).gap(8.0).center().radius(17.0).continuous_corners()
             .fill(ui::fill()).role("button").label(t("popup.cancel"))
             .on_press(move |_: &mut State| command(|c| c.cancel_connect(address)))
-            .child(ui::spinner(blue()))
+            .child(ui::connection_spinner(blue(), s.spinner_time))
             .child(label(&t("popup.cancel"), 15.0, 600.0, blue())),
         _ => ui::primary("connect", &t("home.connect"), false).w(160.0)
             .on_press(move |_: &mut State| command(|c| c.connect(address))),
@@ -312,6 +315,16 @@ const MODES: [(ListeningMode, &str); 4] = [
     (ListeningMode::NoiseCancellation, "nc.noiseCancellation"),
 ];
 
+fn available_modes(caps: Capabilities) -> Vec<(ListeningMode, &'static str)> {
+    MODES.iter().copied()
+        .filter(|(m, _)| match m {
+            ListeningMode::Off => caps.has(Capabilities::ALLOW_OFF),
+            ListeningMode::Adaptive => caps.has(Capabilities::ADAPTIVE),
+            _ => true,
+        })
+        .collect()
+}
+
 /// `width`: the content's, so the modes span it like the groups below.
 fn noise_control(s: &State, width: f32, p: &ui::Pal) -> Option<El> {
     let w = width;
@@ -319,13 +332,7 @@ fn noise_control(s: &State, width: f32, p: &ui::Pal) -> Option<El> {
     if !live.caps.has(Capabilities::LISTENING_MODE) {
         return None;
     }
-    let modes: Vec<_> = MODES.iter().copied()
-        .filter(|(m, _)| match m {
-            ListeningMode::Off => live.caps.has(Capabilities::ALLOW_OFF),
-            ListeningMode::Adaptive => live.caps.has(Capabilities::ADAPTIVE),
-            _ => true,
-        })
-        .collect();
+    let modes = available_modes(live.caps);
     let seg = (w - 8.0) / modes.len() as f32;
     let at = modes.iter().position(|(m, _)| Some(*m) == live.listening_mode);
     let mut track = surface(el().key("modes").size(w, 68.0), 12.0, p);
@@ -523,7 +530,7 @@ fn demo_state() -> State {
         }],
         mic: demo_mic(),
         mixer: demo_mixer(),
-        prefs: backend::Prefs { case_popup: true, connect_on_open: false, heart_overlay: Default::default(), language: "system".into(), startup: false, first_run: false, theme: theme_arg(), hotkeys: Default::default() },
+        prefs: backend::Prefs { case_popup: true, connect_on_open: false, ask_before_connect: false, heart_overlay: Default::default(), language: "system".into(), startup: false, first_run: false, theme: theme_arg(), hotkeys: Default::default() },
         attached: Some(address),
         live: Some(Live {
             caps: model.capabilities,
@@ -726,7 +733,12 @@ fn state_from(snap: Snapshot) -> State {
 }
 
 /// Clears the toast once its time is up.
-fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let spinning = shown(s).is_some_and(|d| d.conn == Conn::Connecting);
+    if spinning {
+        s.spinner_time = clock;
+        tx.wake_after(Duration::ZERO);
+    }
     match s.toast {
         Some((_, at)) if at.elapsed() >= TOAST_FOR => {
             s.toast = None;
@@ -734,9 +746,9 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
         Some((_, at)) => {
             tx.wake_after(TOAST_FOR.saturating_sub(at.elapsed()));
-            false
+            spinning
         }
-        None => false,
+        None => spinning,
     }
 }
 
@@ -784,6 +796,77 @@ fn idle_glyph() -> tray_glyph::Glyph {
     }
 }
 
+fn create_tray(app: AppHandle<State>) -> Option<Tray> {
+    let icon = tray_glyph::icon(idle_glyph());
+    let tray = Tray::new(TraySpec::new(APP_ID, "wair-pods", icon).tooltip("wair-pods").menu(tray_menu()), move |event| match event {
+        TrayEvent::Activate { .. } => popup::toggle(),
+        TrayEvent::Menu(id) => match id.as_str() {
+            "open" => app.open(),
+            "startup" => {
+                let on = !wair_win::startup::is_enabled();
+                if let Err(e) = wair_win::startup::set_enabled(on) {
+                    log::warn!("startup {on}: {e}");
+                }
+                refresh_tray();
+                command(|c| c.mark());
+            }
+            "quit" => {
+                command(|c| c.stop());
+                app.quit();
+            }
+            other => {
+                if let Some((_, _, demo)) = DEMOS.iter().find(|(d, _, _)| *d == other) {
+                    show_demo(*demo);
+                }
+            }
+        },
+        _ => {}
+    });
+    if let Err(e) = &tray {
+        log::warn!("tray icon not created: {e:?}");
+    }
+    tray.ok()
+}
+
+fn start_tray(app: AppHandle<State>) {
+    let slot = TRAY.get_or_init(|| Mutex::new(None));
+    let initial = create_tray(app.clone());
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = initial;
+    show_tray_look();
+    // Rune handles TaskbarCreated. Give it a chance to re-register before
+    // replacing a lost native window. A collapsed overflow icon is still registered.
+    let watcher = std::thread::Builder::new().name("tray-recovery".into()).spawn(move || {
+        let mut pending = false;
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let old = {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(tray) = guard.as_ref() {
+                    if tray.host_shown() != Some(false) {
+                        pending = false;
+                        continue;
+                    }
+                    if !pending {
+                        pending = true;
+                        let want = TRAY_WANT.lock().unwrap_or_else(|e| e.into_inner());
+                        tray.set_tooltip(want.as_ref().map_or("wair-pods", |(_, tip)| tip.as_str()));
+                        continue;
+                    }
+                }
+                guard.take()
+            };
+            // Dropping a Tray joins its message thread, whose callbacks may use the slot.
+            drop(old);
+            pending = false;
+            let next = create_tray(app.clone());
+            *TRAY_SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = next;
+            show_tray_look();
+        }
+    });
+    if let Err(e) = watcher { log::warn!("tray recovery unavailable: {e}"); }
+}
+
 /// The battery in the tray follows each snapshot.
 fn tray_follow(snap: &backend::Snapshot) {
     let look = tray_glyph::for_snapshot(snap, wair_win::theme::taskbar_uses_light());
@@ -802,6 +885,7 @@ fn show_tray_look() {
         && let Err(e) = tray.set_icon(tray_glyph::icon(want.0))
     {
         log::warn!("tray icon not updated: {e:?}");
+        return;
     }
     if shown.as_ref().map(|s| &s.1) != Some(&want.1) {
         tray.set_tooltip(want.1.clone());
@@ -812,7 +896,6 @@ fn show_tray_look() {
 fn show_demo(demo: Demo) {
     if let Some(h) = popup::HANDLE.get() {
         h.update(move |s, tx| popup::start(s, demo, tx));
-        h.fade_in(Duration::from_millis(180));
     }
 }
 
@@ -983,45 +1066,19 @@ fn main() {
     } else {
         i18n::init(&lang_arg().unwrap_or_else(|| "system".into()));
     }
+    // A windowless startup must not depend on the first window's ready callback.
+    if !headless && !demo {
+        start_tray(handle.clone());
+    }
+    let mut initialized = false;
     app.on_ready(move |_| {
-        if TRAY.get().is_some() {
-            return;
-        }
-        let icon = tray_glyph::icon(idle_glyph());
-        let app = handle.clone();
-        let hotkey_main = handle.clone();
-        let tray = Tray::new(TraySpec::new(APP_ID, "wair-pods", icon).tooltip("wair-pods").menu(tray_menu()), move |event| match event {
-            TrayEvent::Activate { .. } => app.open(),
-            TrayEvent::Menu(id) => match id.as_str() {
-                "open" => app.open(),
-                "startup" => {
-                    let on = !wair_win::startup::is_enabled();
-                    if let Err(e) = wair_win::startup::set_enabled(on) {
-                        log::warn!("startup {on}: {e}");
-                    }
-                    refresh_tray();
-                    command(|c| c.mark());
-                }
-                "quit" => {
-                    command(|c| c.stop());
-                    app.quit();
-                }
-                other => {
-                    if let Some((_, _, demo)) = DEMOS.iter().find(|(d, _, _)| *d == other) {
-                        show_demo(*demo);
-                    }
-                }
-            },
-            _ => {}
-        });
-        if let Err(e) = &tray {
-            log::warn!("tray icon not created: {e:?}");
-        }
-        TRAY.set(Mutex::new(tray.ok())).ok();
-        if demo {
+        if initialized { return; }
+        initialized = true;
+        if demo && !headless {
+            start_tray(handle.clone());
             tray_follow(&demo_state().snap);
         }
-        show_tray_look();
+        let hotkey_main = handle.clone();
         let hotkeys = backend::get().map(|c| c.profile().lock().settings.hotkeys.clone()).unwrap_or_default();
         hotkeys::apply(&hotkey_main, &hotkeys);
         // WAIR_DEMO=demo-nearby (a tray item's id) starts that popup flow at launch.

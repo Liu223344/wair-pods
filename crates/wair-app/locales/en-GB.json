@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Two of your AirPods are nearby.",
     "popup.multiSubThree": "Three of your AirPods are nearby.",
     "popup.multiSubOther": "{count} of your AirPods are nearby.",
+    "popup.wearRequired": "Put on your AirPods",
     "popup.connected": "Connected",
     "popup.failedTitle": "Couldn't connect",
     "popup.failedBody": "Make sure your AirPods are close to your PC and try again.",
+    "popup.takeOut": "Take an AirPod out of the case to connect.",
     "popup.tryAgain": "Try again",
     "popup.nearbyA11y": "{name} are nearby. Connect?",
     "popup.metaLeft": "L {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods case popup",
     "windows.casePopupDesc": "Show battery information when you open the case of AirPods already connected to this PC.",
     "windows.connectOnOpen": "Connect when the case opens",
-    "windows.connectOnOpenDesc": "Opening the case of your AirPods near this PC connects them here, even when they're connected to another device."
+    "windows.connectOnOpenDesc": "Opening the case of your AirPods near this PC connects them here, even when they're connected to another device.",
+    "windows.askConnect": "Ask before connecting",
+    "windows.askConnectDesc": "Windows can connect your AirPods by itself when the case opens. With this on, wair-pods disconnects them until you press “Connect”."
   }
 }

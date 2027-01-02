@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Δύο από τα AirPods σας βρίσκονται κοντά.",
     "popup.multiSubThree": "Τρία από τα AirPods σας βρίσκονται κοντά.",
     "popup.multiSubOther": "AirPods σας που βρίσκονται κοντά: {count}.",
+    "popup.wearRequired": "Φορέστε τα AirPods",
     "popup.connected": "Συνδέθηκαν",
     "popup.failedTitle": "Αδυναμία σύνδεσης",
     "popup.failedBody": "Βεβαιωθείτε ότι τα AirPods βρίσκονται κοντά στον υπολογιστή και δοκιμάστε ξανά.",
+    "popup.takeOut": "Βγάλτε ένα AirPod από τη θήκη για να συνδεθείτε.",
     "popup.tryAgain": "Επανάληψη",
     "popup.nearbyA11y": "Τα {name} βρίσκονται κοντά. Σύνδεση;",
     "popup.metaLeft": "Α {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Αναδυόμενο παράθυρο θήκης AirPods",
     "windows.casePopupDesc": "Εμφάνιση πληροφοριών μπαταρίας όταν ανοίγετε τη θήκη των AirPods που είναι ήδη συνδεδεμένα σε αυτόν τον υπολογιστή.",
     "windows.connectOnOpen": "Σύνδεση με το άνοιγμα της θήκης",
-    "windows.connectOnOpenDesc": "Όταν ανοίγετε τη θήκη των AirPods κοντά σε αυτόν τον υπολογιστή, συνδέονται εδώ, ακόμη κι αν είναι συνδεδεμένα σε άλλη συσκευή."
+    "windows.connectOnOpenDesc": "Όταν ανοίγετε τη θήκη των AirPods κοντά σε αυτόν τον υπολογιστή, συνδέονται εδώ, ακόμη κι αν είναι συνδεδεμένα σε άλλη συσκευή.",
+    "windows.askConnect": "Ερώτηση πριν από τη σύνδεση",
+    "windows.askConnectDesc": "Τα Windows μπορούν να συνδέσουν μόνα τους τα AirPods όταν ανοίγει η θήκη. Με αυτή την επιλογή, το wair-pods τα αποσυνδέει μέχρι να πατήσετε «Σύνδεση»."
   }
 }

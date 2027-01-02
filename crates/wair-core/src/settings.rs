@@ -134,6 +134,16 @@ pub struct UiPrefs {
     /// Connect a pair whose case opens nearby while it is connected elsewhere (issue #55); ours
     /// only, `None` means off.
     pub connect_on_case_open: Option<bool>,
+    /// Drop the link Windows brings up on its own as a case opens, and wait for the user's Connect;
+    /// ours only, `None` means off.
+    pub ask_before_connect: Option<bool>,
+}
+
+impl UiPrefs {
+    /// Connecting as the case opens and waiting for Connect exclude each other: the first one wins.
+    pub fn asks_before_connect(&self) -> bool {
+        self.ask_before_connect == Some(true) && self.connect_on_case_open != Some(true)
+    }
 }
 
 impl Default for UiPrefs {
@@ -149,6 +159,7 @@ impl Default for UiPrefs {
             mixer_hide_disconnected: false,
             mixer_hide_disabled: false,
             connect_on_case_open: None,
+            ask_before_connect: None,
         }
     }
 }
@@ -612,6 +623,7 @@ impl Reader {
             mixer_hide_disconnected: self.bool(o, "mixerHideDisconnected", false, "ui"),
             mixer_hide_disabled: self.bool(o, "mixerHideDisabled", false, "ui"),
             connect_on_case_open: self.opt_bool(o, "connectOnCaseOpen", "ui"),
+            ask_before_connect: self.opt_bool(o, "askBeforeConnect", "ui"),
         }
     }
 
@@ -916,6 +928,9 @@ fn ui_json(u: &UiPrefs) -> Value {
     // Ours only: written once set, so the C# app's files round-trip.
     if let Some(on) = u.connect_on_case_open {
         map.insert("connectOnCaseOpen".into(), on.into());
+    }
+    if let Some(on) = u.ask_before_connect {
+        map.insert("askBeforeConnect".into(), on.into());
     }
     Value::Object(map)
 }

@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Yakınınızda iki AirPods'unuz var.",
     "popup.multiSubThree": "Yakınınızda üç AirPods'unuz var.",
     "popup.multiSubOther": "Yakınınızda {count} AirPods'unuz var.",
+    "popup.wearRequired": "AirPods'unuzu takın",
     "popup.connected": "Bağlandı",
     "popup.failedTitle": "Bağlanılamadı",
     "popup.failedBody": "AirPods'unuzun bilgisayarınıza yakın olduğundan emin olup yeniden deneyin.",
+    "popup.takeOut": "Bağlanmak için bir AirPod'u kutudan çıkarın.",
     "popup.tryAgain": "Yeniden dene",
     "popup.nearbyA11y": "{name} yakında. Bağlanılsın mı?",
     "popup.metaLeft": "Sol %{pct}",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods kutusu açılır penceresi",
     "windows.casePopupDesc": "Bu bilgisayara zaten bağlı AirPods’un kutusunu açtığınızda pil bilgilerini gösterir.",
     "windows.connectOnOpen": "Kutu açılınca bağlan",
-    "windows.connectOnOpenDesc": "AirPods'unuzun kutusunu bu bilgisayarın yakınında açtığınızda, başka bir cihaza bağlı olsalar bile buraya bağlanır."
+    "windows.connectOnOpenDesc": "AirPods'unuzun kutusunu bu bilgisayarın yakınında açtığınızda, başka bir cihaza bağlı olsalar bile buraya bağlanır.",
+    "windows.askConnect": "Bağlanmadan önce sor",
+    "windows.askConnectDesc": "Kutu açıldığında Windows AirPods'unuzu kendiliğinden bağlayabilir. Bu açıkken wair-pods, siz “Bağlan” düğmesine basana kadar bağlantıyı keser."
   }
 }

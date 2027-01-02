@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "آپ کے دو AirPods قریب ہیں۔",
     "popup.multiSubThree": "آپ کے تین AirPods قریب ہیں۔",
     "popup.multiSubOther": "آپ کے {count} AirPods قریب ہیں۔",
+    "popup.wearRequired": "اپنے AirPods پہنیں",
     "popup.connected": "منسلک",
     "popup.failedTitle": "منسلک نہیں ہو سکا",
     "popup.failedBody": "یقینی بنائیں کہ آپ کے AirPods آپ کے پی سی کے قریب ہیں، پھر دوبارہ کوشش کریں۔",
+    "popup.takeOut": "کنیکٹ کرنے کے لیے کیس سے ایک AirPod باہر نکالیں۔",
     "popup.tryAgain": "دوبارہ کوشش کریں",
     "popup.nearbyA11y": "{name} قریب ہیں۔ منسلک کریں؟",
     "popup.metaLeft": "بایاں {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods کیس پاپ اپ",
     "windows.casePopupDesc": "اس پی سی سے پہلے سے منسلک AirPods کا کیس کھولنے پر بیٹری کی معلومات دکھائیں۔",
     "windows.connectOnOpen": "کیس کھلنے پر منسلک کریں",
-    "windows.connectOnOpenDesc": "اس پی سی کے قریب اپنے AirPods کا کیس کھولنے سے وہ یہاں منسلک ہو جاتے ہیں، چاہے وہ کسی اور آلے سے منسلک ہوں۔"
+    "windows.connectOnOpenDesc": "اس پی سی کے قریب اپنے AirPods کا کیس کھولنے سے وہ یہاں منسلک ہو جاتے ہیں، چاہے وہ کسی اور آلے سے منسلک ہوں۔",
+    "windows.askConnect": "منسلک کرنے سے پہلے پوچھیں",
+    "windows.askConnectDesc": "کیس کھلنے پر Windows آپ کے AirPods کو خود ہی منسلک کر سکتا ہے۔ یہ آن ہو تو جب تک آپ “منسلک کریں” نہ دبائیں، wair-pods انہیں منقطع رکھتا ہے۔"
   }
 }

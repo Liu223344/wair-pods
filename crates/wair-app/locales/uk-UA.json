@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Поруч дві пари ваших AirPods.",
     "popup.multiSubThree": "Поруч три пари ваших AirPods.",
     "popup.multiSubOther": "Ваших AirPods поруч: {count}.",
+    "popup.wearRequired": "Одягніть AirPods",
     "popup.connected": "Під'єднано",
     "popup.failedTitle": "Не вдалося під'єднатися",
     "popup.failedBody": "Переконайтеся, що AirPods поруч із ПК, і спробуйте ще раз.",
+    "popup.takeOut": "Щоб підключитися, вийміть один навушник AirPods із футляра.",
     "popup.tryAgain": "Повторити",
     "popup.nearbyA11y": "{name} поруч. Під'єднати?",
     "popup.metaLeft": "Л {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Спливне вікно футляра AirPods",
     "windows.casePopupDesc": "Показувати інформацію про акумулятор, коли ви відкриваєте футляр AirPods, уже під’єднаних до цього ПК.",
     "windows.connectOnOpen": "Під'єднувати при відкритті футляра",
-    "windows.connectOnOpenDesc": "Якщо відкрити футляр AirPods поруч із цим ПК, вони під'єднаються сюди, навіть якщо під'єднані до іншого пристрою."
+    "windows.connectOnOpenDesc": "Якщо відкрити футляр AirPods поруч із цим ПК, вони під'єднаються сюди, навіть якщо під'єднані до іншого пристрою.",
+    "windows.askConnect": "Запитувати перед під'єднанням",
+    "windows.askConnectDesc": "Windows може сам під'єднати AirPods, коли відкривається футляр. Якщо це ввімкнено, wair-pods від'єднує їх, доки ви не натиснете «Під'єднати»."
   }
 }

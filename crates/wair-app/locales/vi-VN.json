@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Hai bộ AirPods của bạn đang ở gần.",
     "popup.multiSubThree": "Ba bộ AirPods của bạn đang ở gần.",
     "popup.multiSubOther": "{count} bộ AirPods của bạn đang ở gần.",
+    "popup.wearRequired": "Hãy đeo AirPods",
     "popup.connected": "Đã kết nối",
     "popup.failedTitle": "Không thể kết nối",
     "popup.failedBody": "Hãy đảm bảo AirPods ở gần PC rồi thử lại.",
+    "popup.takeOut": "Lấy một bên AirPod ra khỏi hộp sạc để kết nối.",
     "popup.tryAgain": "Thử lại",
     "popup.nearbyA11y": "{name} đang ở gần. Kết nối?",
     "popup.metaLeft": "T {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Cửa sổ bật lên của hộp sạc AirPods",
     "windows.casePopupDesc": "Hiển thị thông tin pin khi bạn mở hộp sạc của AirPods đã kết nối với PC này.",
     "windows.connectOnOpen": "Kết nối khi mở hộp sạc",
-    "windows.connectOnOpenDesc": "Mở hộp sạc AirPods gần PC này sẽ kết nối chúng tại đây, kể cả khi đang kết nối với thiết bị khác."
+    "windows.connectOnOpenDesc": "Mở hộp sạc AirPods gần PC này sẽ kết nối chúng tại đây, kể cả khi đang kết nối với thiết bị khác.",
+    "windows.askConnect": "Hỏi trước khi kết nối",
+    "windows.askConnectDesc": "Windows có thể tự kết nối AirPods khi mở hộp sạc. Khi bật tùy chọn này, wair-pods sẽ ngắt kết nối chúng cho đến khi bạn nhấn “Kết nối”."
   }
 }

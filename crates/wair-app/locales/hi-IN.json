@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "आपके दो AirPods पास में हैं।",
     "popup.multiSubThree": "आपके तीन AirPods पास में हैं।",
     "popup.multiSubOther": "आपके {count} AirPods पास में हैं।",
+    "popup.wearRequired": "अपने AirPods पहनें",
     "popup.connected": "कनेक्ट है",
     "popup.failedTitle": "कनेक्ट नहीं हो सका",
     "popup.failedBody": "पक्का करें कि आपके AirPods आपके PC के पास हैं, फिर दोबारा कोशिश करें।",
+    "popup.takeOut": "कनेक्ट करने के लिए केस से एक AirPod बाहर निकालें।",
     "popup.tryAgain": "फिर से कोशिश करें",
     "popup.nearbyA11y": "{name} पास में हैं। कनेक्ट करें?",
     "popup.metaLeft": "बायाँ {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods केस पॉपअप",
     "windows.casePopupDesc": "इस PC से पहले से कनेक्ट AirPods का केस खोलने पर बैटरी की जानकारी दिखाएँ।",
     "windows.connectOnOpen": "केस खुलने पर कनेक्ट करें",
-    "windows.connectOnOpenDesc": "इस PC के पास AirPods का केस खोलने पर वे यहाँ कनेक्ट हो जाते हैं, भले ही वे किसी दूसरे डिवाइस से कनेक्ट हों।"
+    "windows.connectOnOpenDesc": "इस PC के पास AirPods का केस खोलने पर वे यहाँ कनेक्ट हो जाते हैं, भले ही वे किसी दूसरे डिवाइस से कनेक्ट हों।",
+    "windows.askConnect": "कनेक्ट करने से पहले पूछें",
+    "windows.askConnectDesc": "केस खुलने पर Windows आपके AirPods को अपने-आप कनेक्ट कर सकता है। यह चालू होने पर, जब तक आप “कनेक्ट करें” नहीं दबाते, wair-pods उन्हें डिस्कनेक्ट रखता है।"
   }
 }

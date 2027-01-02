@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Hay dos de tus AirPods cerca.",
     "popup.multiSubThree": "Hay tres de tus AirPods cerca.",
     "popup.multiSubOther": "Hay {count} de tus AirPods cerca.",
+    "popup.wearRequired": "Ponte los AirPods",
     "popup.connected": "Conectados",
     "popup.failedTitle": "No se pudo conectar",
     "popup.failedBody": "Asegúrate de que tus AirPods estén cerca de tu computadora y vuelve a intentarlo.",
+    "popup.takeOut": "Saca un AirPod del estuche para conectarte.",
     "popup.tryAgain": "Reintentar",
     "popup.nearbyA11y": "{name} están cerca. ¿Conectar?",
     "popup.metaLeft": "I {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Ventana del estuche de AirPods",
     "windows.casePopupDesc": "Muestra información de la batería al abrir el estuche de unos AirPods que ya están conectados a esta computadora.",
     "windows.connectOnOpen": "Conectar al abrir el estuche",
-    "windows.connectOnOpenDesc": "Al abrir el estuche de tus AirPods cerca de esta computadora, se conectan aquí, aunque estén conectados a otro dispositivo."
+    "windows.connectOnOpenDesc": "Al abrir el estuche de tus AirPods cerca de esta computadora, se conectan aquí, aunque estén conectados a otro dispositivo.",
+    "windows.askConnect": "Preguntar antes de conectar",
+    "windows.askConnectDesc": "Windows puede conectar tus AirPods por su cuenta al abrir el estuche. Con esta opción, wair-pods los desconecta hasta que presiones “Conectar”."
   }
 }

@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "ਤੁਹਾਡੇ ਦੋ AirPods ਨੇੜੇ ਹਨ।",
     "popup.multiSubThree": "ਤੁਹਾਡੇ ਤਿੰਨ AirPods ਨੇੜੇ ਹਨ।",
     "popup.multiSubOther": "ਤੁਹਾਡੇ {count} AirPods ਨੇੜੇ ਹਨ।",
+    "popup.wearRequired": "ਆਪਣੇ AirPods ਪਾਓ",
     "popup.connected": "ਕਨੈਕਟ ਹੋ ਗਿਆ",
     "popup.failedTitle": "ਕਨੈਕਟ ਨਹੀਂ ਹੋ ਸਕਿਆ",
     "popup.failedBody": "ਯਕੀਨੀ ਬਣਾਓ ਕਿ ਤੁਹਾਡੇ AirPods ਕੰਪਿਊਟਰ ਦੇ ਨੇੜੇ ਹਨ, ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "popup.takeOut": "ਕਨੈਕਟ ਕਰਨ ਲਈ ਕੇਸ ਵਿੱਚੋਂ ਇੱਕ AirPod ਬਾਹਰ ਕੱਢੋ।",
     "popup.tryAgain": "ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ",
     "popup.nearbyA11y": "{name} ਨੇੜੇ ਹਨ। ਕਨੈਕਟ ਕਰਨਾ ਹੈ?",
     "popup.metaLeft": "ਖੱਬਾ {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods ਕੇਸ ਪੌਪਅੱਪ",
     "windows.casePopupDesc": "ਇਸ ਕੰਪਿਊਟਰ ਨਾਲ ਪਹਿਲਾਂ ਹੀ ਕਨੈਕਟ ਕੀਤੇ AirPods ਦਾ ਕੇਸ ਖੋਲ੍ਹਣ ਵੇਲੇ ਬੈਟਰੀ ਦੀ ਜਾਣਕਾਰੀ ਦਿਖਾਓ।",
     "windows.connectOnOpen": "ਕੇਸ ਖੁੱਲ੍ਹਣ 'ਤੇ ਕਨੈਕਟ ਕਰੋ",
-    "windows.connectOnOpenDesc": "ਇਸ ਕੰਪਿਊਟਰ ਦੇ ਨੇੜੇ AirPods ਦਾ ਕੇਸ ਖੋਲ੍ਹਣ 'ਤੇ ਉਹ ਇੱਥੇ ਕਨੈਕਟ ਹੋ ਜਾਂਦੇ ਹਨ, ਭਾਵੇਂ ਉਹ ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ ਨਾਲ ਕਨੈਕਟ ਹੋਣ।"
+    "windows.connectOnOpenDesc": "ਇਸ ਕੰਪਿਊਟਰ ਦੇ ਨੇੜੇ AirPods ਦਾ ਕੇਸ ਖੋਲ੍ਹਣ 'ਤੇ ਉਹ ਇੱਥੇ ਕਨੈਕਟ ਹੋ ਜਾਂਦੇ ਹਨ, ਭਾਵੇਂ ਉਹ ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ ਨਾਲ ਕਨੈਕਟ ਹੋਣ।",
+    "windows.askConnect": "ਕਨੈਕਟ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛੋ",
+    "windows.askConnectDesc": "ਕੇਸ ਖੁੱਲ੍ਹਣ 'ਤੇ Windows ਤੁਹਾਡੇ AirPods ਨੂੰ ਆਪਣੇ-ਆਪ ਕਨੈਕਟ ਕਰ ਸਕਦਾ ਹੈ। ਇਹ ਚਾਲੂ ਹੋਣ 'ਤੇ, ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ “ਕਨੈਕਟ ਕਰੋ” ਨਹੀਂ ਦਬਾਉਂਦੇ, wair-pods ਉਹਨਾਂ ਨੂੰ ਡਿਸਕਨੈਕਟ ਰੱਖਦਾ ਹੈ।"
   }
 }

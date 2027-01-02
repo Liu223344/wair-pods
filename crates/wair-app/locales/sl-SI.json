@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "V bližini sta dva para vaših slušalk AirPods.",
     "popup.multiSubThree": "V bližini so trije pari vaših slušalk AirPods.",
     "popup.multiSubOther": "Parov vaših slušalk AirPods v bližini: {count}.",
+    "popup.wearRequired": "Nadenite si slušalke AirPods",
     "popup.connected": "Povezano",
     "popup.failedTitle": "Povezava ni uspela",
     "popup.failedBody": "Prepričajte se, da so slušalke AirPods blizu računalnika, in poskusite znova.",
+    "popup.takeOut": "Za povezavo vzemite eno slušalko AirPods iz škatlice.",
     "popup.tryAgain": "Poskusi znova",
     "popup.nearbyA11y": "V bližini: {name}. Želite vzpostaviti povezavo?",
     "popup.metaLeft": "L {pct} %",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Pojavno okno škatlice za AirPods",
     "windows.casePopupDesc": "Prikaži podatke o bateriji, ko odprete škatlico slušalk AirPods, ki so že povezane s tem računalnikom.",
     "windows.connectOnOpen": "Poveži ob odprtju škatlice",
-    "windows.connectOnOpenDesc": "Ko odprete škatlico slušalk AirPods blizu tega računalnika, se povežejo sem, tudi če so povezane z drugo napravo."
+    "windows.connectOnOpenDesc": "Ko odprete škatlico slušalk AirPods blizu tega računalnika, se povežejo sem, tudi če so povezane z drugo napravo.",
+    "windows.askConnect": "Vprašaj pred povezavo",
+    "windows.askConnectDesc": "Windows lahko ob odprtju škatlice sam poveže slušalke AirPods. Ko je to vklopljeno, wair-pods prekine povezavo, dokler ne pritisnete „Poveži“."
   }
 }

@@ -303,6 +303,11 @@ impl ConnectionManager {
     /// The user connected a pair without a session: a Disconnect no longer holds it back.
     pub fn release(&self, address: u64) { self.shared.post(Command::Release(address)) }
 
+    /// Inhibit the automatic attach while Windows drops an unsolicited link.
+    pub fn hold_for_manual_connect(&self, address: u64) {
+        self.shared.set_idle(address, IdleReason::UserDisconnected, "manual case connection");
+    }
+
     /// Case lid opened or a bud left the case: a held-back pair whose link is up is attached.
     pub fn on_case_opened(&self, address: u64) {
         if self.shared.idle(address) != IdleReason::None && self.shared.platform.is_up(address) {
@@ -313,13 +318,16 @@ impl ConnectionManager {
     /// Mac-like full disconnect: detaches at once, then asks Windows to drop the audio link, again
     /// if it is still up 3 s later. False when there is no session or both requests failed (the
     /// pair is then attached again). Blocks for up to 6 s.
-    pub fn disconnect(&self) -> bool { self.disconnect_pair(None) }
+    pub fn disconnect(&self) -> bool { self.disconnect_pair(None, true) }
 
     /// The same for a pair with no session (an adapter AAP cannot use): only its link is dropped,
     /// and it is held back from attaching as after a Disconnect.
-    pub fn disconnect_link(&self, address: u64) -> bool { self.disconnect_pair(Some(address)) }
+    pub fn disconnect_link(&self, address: u64) -> bool { self.disconnect_pair(Some(address), true) }
 
-    fn disconnect_pair(&self, pair: Option<u64>) -> bool {
+    /// A failed Windows disconnect must not start an unsolicited AAP session.
+    pub fn reject_auto_link(&self, address: u64) -> bool { self.disconnect_pair(Some(address), false) }
+
+    fn disconnect_pair(&self, pair: Option<u64>, restore_on_failure: bool) -> bool {
         let sh = &self.shared;
         let (tx, rx) = mpsc::channel();
         sh.post(Command::DisconnectBegin(pair, tx));
@@ -361,7 +369,7 @@ impl ConnectionManager {
             return true;
         }
         log::warn!("disconnect {} -> false (both requests failed)", mac(a));
-        sh.post(Command::DisconnectFailed(a));
+        if restore_on_failure { sh.post(Command::DisconnectFailed(a)); }
         false
     }
 

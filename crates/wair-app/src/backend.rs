@@ -2,7 +2,7 @@
 //! attached session, the nearby offers and the case popup, and the user's commands.
 //!
 //! Core events arrive on many threads, often from inside the core's own locks, so they only mark
-//! the snapshot dirty; one thread builds it 40 ms later and hands it to the windows. Commands that
+//! the snapshot dirty. Lid transitions bypass the normal 40 ms batching window. Commands that
 //! block (connect, disconnect, AAP writes) run on their own threads.
 //!
 //! The audio helpers ([`crate::audio`]: mic pipeline, mixer, ear pause, ducking, low-latency
@@ -128,6 +128,8 @@ pub struct Prefs {
     pub case_popup: bool,
     /// Connect a pair whose case opens nearby.
     pub connect_on_open: bool,
+    /// Drop Windows' own link as a case opens and wait for Connect.
+    pub ask_before_connect: bool,
     /// The heart-rate overlay (defaults while the file has none).
     pub heart_overlay: wair_core::settings::HeartOverlay,
     /// "system" or a locale code.
@@ -224,6 +226,8 @@ fn repair_render_format(address: u64) {
 pub struct Snapshot {
     pub pairs: Vec<Pair>,
     pub attached: Option<u64>,
+    /// This snapshot completes a user request for the attached pair.
+    pub manual_attachment: bool,
     pub live: Option<Live>,
     pub offers: Vec<NearbyOffer>,
     /// The case popup: the pair's last advert and the presentation number.
@@ -331,6 +335,7 @@ type ToastSink = Box<dyn Fn(Toast, u64) + Send + Sync>;
 #[derive(Default)]
 struct Dirty {
     dirty: bool,
+    urgent: bool,
     stopped: bool,
 }
 
@@ -341,6 +346,8 @@ pub struct Core {
     dirty: Mutex<Dirty>,
     wake: Condvar,
     case: Mutex<(CasePopup, Option<CaseAdvertisement>)>,
+    /// Explicit Connect requests, consumed on attach or cleared on cancel/failure.
+    manual: Mutex<HashMap<u64, Instant>>,
     /// Each pair's last exact levels from its checked adverts (pairs with keys), for limited mode.
     exact: Mutex<HashMap<u64, (PodBatteries, Instant)>>,
     /// Limited mode's connected pair, as last handed to the media helpers.
@@ -422,6 +429,7 @@ pub fn start() -> io::Result<String> {
         dirty: Mutex::default(),
         wake: Condvar::new(),
         case: Mutex::default(),
+        manual: Mutex::default(),
         exact: Mutex::default(),
         linked: Mutex::default(),
         sinks: Mutex::default(),
@@ -472,8 +480,11 @@ impl Core {
     }
 
     pub fn mark(&self) {
-        lock(&self.dirty).dirty = true;
-        self.wake.notify_all();
+        let mut d = lock(&self.dirty);
+        if !d.dirty {
+            d.dirty = true;
+            self.wake.notify_one();
+        }
     }
 
     fn on_event(&self, e: AppEvent) {
@@ -543,7 +554,13 @@ impl Core {
             *last = None;
         }
         drop(case);
-        if changed || follows {
+        if changed {
+            // Wake even if an earlier OffersChanged is already being batched.
+            let mut d = lock(&self.dirty);
+            d.dirty = true;
+            d.urgent = true;
+            self.wake.notify_one();
+        } else if follows {
             self.mark();
         }
     }
@@ -649,11 +666,14 @@ impl Core {
                         None => d = self.wake.wait(d).unwrap_or_else(|e| e.into_inner()),
                     }
                 }
+                if d.dirty && !d.urgent {
+                    d = self.wake.wait_timeout_while(d, Duration::from_millis(40), |d| !d.urgent && !d.stopped)
+                        .unwrap_or_else(|e| e.into_inner()).0;
+                }
+                if d.stopped { return; }
                 d.dirty = false;
+                d.urgent = false;
             }
-            // Coalesces a burst of events into one snapshot.
-            thread::sleep(Duration::from_millis(40));
-            lock(&self.dirty).dirty = false;
             let snap = self.snapshot();
             for s in lock(&self.sinks).iter() {
                 s(&snap);
@@ -664,7 +684,7 @@ impl Core {
     fn snapshot(&self) -> Snapshot {
         let Some(rt) = self.runtime() else { return Snapshot::default() };
         let session = rt.manager.session();
-        let attached = session.as_ref().map(|s| s.address());
+        let attached = session.as_ref().map(|s| s.address()).filter(|a| !rt.rejecting_auto_link(*a));
         let service = self.service_view();
         let limited = service.adapter_unsupported();
         // No nearby offers while the adapter cannot carry AAP: connecting one attaches.
@@ -676,7 +696,9 @@ impl Core {
             .map(|d| {
                 // As TrayApp.Conn picks it.
                 let offer_connecting = offers.iter().any(|o| o.address == d.address && o.state == OfferState::Connecting);
-                let conn = if d.attached {
+                let conn = if rt.rejecting_auto_link(d.address) {
+                    Conn::NotConnected
+                } else if d.attached {
                     Conn::Connected
                 } else if rt.is_connecting(d.address) || offer_connecting {
                     Conn::Connecting
@@ -767,6 +789,7 @@ impl Core {
             Prefs {
                 case_popup: ui.show_case_popup != Some(false),
                 connect_on_open: ui.connect_on_case_open == Some(true),
+                ask_before_connect: ui.asks_before_connect(),
                 heart_overlay: store.settings.heart_overlay.clone().unwrap_or_default(),
                 language: ui.language.clone(),
                 startup: wair_win::startup::is_enabled(),
@@ -781,7 +804,20 @@ impl Core {
         if popup.expire(Instant::now()) {
             *last = None;
         }
-        // Only for a pair connected here: the others get the nearby offer instead.
+        // If Windows got the link before the advert, Nearby had no opportunity to
+        // create an offer. Keep Connect available while that link is being dropped.
+        let mut offers = offers;
+        if prefs.ask_before_connect && !limited
+            && let (Some(address), Some(adv)) = (popup.address, last.as_ref())
+            && address == adv.address && adv.lid_open && adv.bud_in_case
+            && attached != Some(address) && !offers.iter().any(|o| o.address == address)
+            && pairs.iter().any(|p| p.address == address)
+        {
+            offers.push(NearbyOffer {
+                address, name: adv.name.clone(), model: adv.model,
+                batteries: adv.batteries, state: OfferState::Offer, take_out: false,
+            });
+        }
         let case_card = match (popup.address, last.as_ref()) {
             (Some(a), Some(adv)) if prefs.case_popup && adv.address == a && pairs.iter().any(|p| p.address == a && p.conn == Conn::Connected) => {
                 Some((adv.clone(), popup.presentation))
@@ -791,7 +827,15 @@ impl Core {
         drop(case);
         let mixer = self.mixer_view();
         let mic = self.mic_view();
-        Snapshot { pairs, attached, live, offers, case: case_card, prefs, mixer, mic, service }
+        let mut manual = lock(&self.manual);
+        manual.retain(|_, start| start.elapsed() < Duration::from_secs(30));
+        let manual_attachment = attached.is_some_and(|address| manual.remove(&address).is_some());
+        for offer in &mut offers {
+            if manual.contains_key(&offer.address) && matches!(offer.state, OfferState::Offer | OfferState::Connected) {
+                offer.state = OfferState::Connecting;
+            }
+        }
+        Snapshot { pairs, attached, manual_attachment, live, offers, case: case_card, prefs, mixer, mic, service }
     }
 
     fn service_view(&self) -> ServiceView {
@@ -879,9 +923,16 @@ impl Core {
     }
 
     pub fn connect(self: &Arc<Self>, address: u64) {
+        let started = Instant::now();
+        lock(&self.manual).insert(address, started);
         self.spawn("connect", move |core, rt| {
+            // The popup can cancel before this worker gets scheduled.
+            if lock(&core.manual).get(&address) != Some(&started) { return; }
             core.mark();
             let result = rt.connect(address, !core.limited());
+            if result != Connected::Yes && !rt.is_connecting(address) {
+                lock(&core.manual).retain(|a, time| *a != address || *time != started);
+            }
             core.mark();
             match result {
                 Connected::Failed => core.toast(Toast::ConnectFailed, address),
@@ -892,9 +943,13 @@ impl Core {
         });
     }
 
-    pub fn cancel_connect(&self, address: u64) { self.with_runtime(|rt| rt.cancel_connect(address)); }
+    pub fn cancel_connect(&self, address: u64) {
+        lock(&self.manual).remove(&address);
+        self.with_runtime(|rt| rt.cancel_connect(address));
+    }
 
     pub fn disconnect(self: &Arc<Self>, address: u64) {
+        lock(&self.manual).remove(&address);
         self.spawn("disconnect", move |core, rt| {
             if core.connected_pair(rt) == Some(address) && !core.disconnect_pair(rt, address) {
                 core.toast(Toast::DisconnectFailed, address);
@@ -910,14 +965,6 @@ impl Core {
             m.stop_mic_stream();
         }
         rt.manager.disconnect()
-    }
-
-    /// The popup's Connect on a nearby offer.
-    pub fn connect_offer(self: &Arc<Self>, address: u64) {
-        self.spawn("connect-offer", move |core, rt| {
-            rt.nearby.connect(address);
-            core.mark();
-        });
     }
 
     pub fn cancel_offer(&self) { self.with_runtime(|rt| rt.nearby.cancel_connect()); }
@@ -1222,6 +1269,20 @@ impl Core {
         self.save_ui("connect on case open", |ui| {
             let changed = ui.connect_on_case_open != Some(on);
             ui.connect_on_case_open = Some(on);
+            if on && ui.ask_before_connect.is_some() {
+                ui.ask_before_connect = Some(false);
+            }
+            changed
+        });
+    }
+
+    pub fn set_ask_before_connect(&self, on: bool) {
+        self.save_ui("ask before connect", |ui| {
+            let changed = ui.ask_before_connect != Some(on);
+            ui.ask_before_connect = Some(on);
+            if on && ui.connect_on_case_open.is_some() {
+                ui.connect_on_case_open = Some(false);
+            }
             changed
         });
     }

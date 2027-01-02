@@ -338,6 +338,40 @@ fn a_link_that_stays_up_keeps_the_pair_held_back_until_connect() {
 }
 
 #[test]
+fn manual_hold_survives_a_refused_auto_link_drop_until_click() {
+    let rig = Rig::start(|w, _| {
+        w.add(PRO, false, PRO_PID);
+        w.w().refuse_disconnect = true;
+    });
+    rig.manager.hold_for_manual_connect(PRO);
+    rig.windows.set_up(PRO, true);
+    assert!(!rig.manager.reject_auto_link(PRO));
+    assert_eq!(rig.idle(PRO), IdleReason::UserDisconnected);
+    assert_eq!(rig.windows.opened(PRO), 0);
+    rig.manager.follow_default_output(PRO);
+    assert!(rig.manager.connect(PRO));
+    assert_eq!(rig.windows.opened(PRO), 1);
+    assert_eq!(rig.attached(), Some(PRO));
+    assert_eq!(rig.idle(PRO), IdleReason::None);
+}
+
+#[test]
+fn manual_hold_blocks_link_up_and_drops_only_the_new_pair() {
+    let rig = Rig::start(|w, _| {
+        w.add(PRO, false, PRO_PID);
+        w.add(OTHER, true, AIRPODS_2_PID);
+        w.w().disconnect_drops_link = true;
+    });
+    rig.wait_attached(OTHER);
+    rig.manager.hold_for_manual_connect(PRO);
+    rig.windows.set_up(PRO, true);
+    assert!(rig.manager.reject_auto_link(PRO));
+    assert_eq!(rig.windows.opened(PRO), 0);
+    assert_eq!(rig.windows.w().disconnects, [PRO]);
+    assert_eq!(rig.attached(), Some(OTHER));
+}
+
+#[test]
 fn a_refused_disconnect_attaches_the_pair_again() {
     let rig = Rig::start(|w, _| {
         w.add(PRO, true, PRO_PID);

@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "附近有你的两副 AirPods。",
     "popup.multiSubThree": "附近有你的三副 AirPods。",
     "popup.multiSubOther": "附近有你的 {count} 副 AirPods。",
+    "popup.wearRequired": "需佩戴耳机",
     "popup.connected": "已连接",
     "popup.failedTitle": "无法连接",
     "popup.failedBody": "请确保 AirPods 靠近你的电脑，然后重试。",
+    "popup.takeOut": "请从充电盒中取出一只 AirPod 以进行连接。",
     "popup.tryAgain": "重试",
     "popup.nearbyA11y": "{name} 就在附近。要连接吗？",
     "popup.metaLeft": "左 {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "AirPods 充电盒弹窗",
     "windows.casePopupDesc": "打开已连接到这台电脑的 AirPods 充电盒时，显示电量信息。",
     "windows.connectOnOpen": "打开充电盒时连接",
-    "windows.connectOnOpenDesc": "在这台电脑附近打开 AirPods 充电盒，即可将其连接到这里，即使它们已连接到其他设备。"
+    "windows.connectOnOpenDesc": "在这台电脑附近打开 AirPods 充电盒，即可将其连接到这里，即使它们已连接到其他设备。",
+    "windows.askConnect": "连接前询问",
+    "windows.askConnectDesc": "打开充电盒时，Windows 可能会自动连接 AirPods。开启后，wair-pods 会断开连接，直到你按下“连接”。"
   }
 }

@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "To av dine AirPods er i nærheten.",
     "popup.multiSubThree": "Tre av dine AirPods er i nærheten.",
     "popup.multiSubOther": "{count} av dine AirPods er i nærheten.",
+    "popup.wearRequired": "Ta på deg AirPods",
     "popup.connected": "Tilkoblet",
     "popup.failedTitle": "Kunne ikke koble til",
     "popup.failedBody": "Sørg for at AirPods er nær PC-en, og prøv igjen.",
+    "popup.takeOut": "Ta en AirPod ut av etuiet for å koble til.",
     "popup.tryAgain": "Prøv igjen",
     "popup.nearbyA11y": "{name} er i nærheten. Vil du koble til?",
     "popup.metaLeft": "V {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Popup for AirPods-etui",
     "windows.casePopupDesc": "Vis batteriinformasjon når du åpner etuiet til AirPods som allerede er tilkoblet denne PC-en.",
     "windows.connectOnOpen": "Koble til når etuiet åpnes",
-    "windows.connectOnOpenDesc": "Når du åpner etuiet til AirPods i nærheten av denne PC-en, kobles de til her, selv om de er koblet til en annen enhet."
+    "windows.connectOnOpenDesc": "Når du åpner etuiet til AirPods i nærheten av denne PC-en, kobles de til her, selv om de er koblet til en annen enhet.",
+    "windows.askConnect": "Spør før tilkobling",
+    "windows.askConnectDesc": "Windows kan koble til AirPods på egen hånd når etuiet åpnes. Når dette er på, kobler wair-pods dem fra til du trykker på “Koble til”."
   }
 }

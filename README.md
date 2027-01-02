@@ -209,9 +209,11 @@ For the app:
 
 ### Tray and nearby popup
 
-- Closing the window keeps wair-pods in the tray. Tray menu: Open wair-pods, Start with Windows, Quit wair-pods.
+- Closing the window keeps wair-pods in the tray. Left-click the tray icon for a quick card: battery, the Windows volume, the listening modes, and Connect or Disconnect. Click outside to close it. Right-click for the menu: Open wair-pods, Start with Windows, Quit wair-pods.
+- After a connection, the same controls show in the popup for 12 seconds, longer while the pointer is over it.
 - When your AirPods are near and connected to another device, a popup shows their picture, name and battery with Connect and Not now.
 - Several pairs nearby? You get a "Connect AirPods?" list. Press Esc to dismiss.
+- Windows often connects your AirPods by itself when you open the case. To decide each time, turn on **Ask before connecting** on the Windows settings page: wair-pods then disconnects them until you press Connect.
 - Nearby detection works after you connect your AirPods once.
 
 ### First run

@@ -332,6 +332,49 @@ fn connect_waits_for_the_link_then_attaches() {
     assert_eq!(rig.host.w().connect_calls, 1);
 }
 
+/// Adverts with both buds in the open case, where the AirPods may not answer a page.
+fn both_in_case() -> Advert { Advert::default().both_in_case() }
+
+#[test]
+fn a_bud_leaving_the_case_asks_windows_again_at_once() {
+    let rig = Rig::new(false);
+    rig.host.w().attach_ok = true;
+    rig.send(both_in_case());
+    let (nearby, host) = (rig.nearby.clone(), rig.host.clone());
+    let hand = thread::spawn(move || {
+        eventually("the hint", || nearby.offers().first().is_some_and(|o| o.state == OfferState::Connecting && o.take_out));
+        host.w().link_on_connect = true;
+        let asked = host.w().connect_calls;
+        nearby.advert(rpa(0x12_3456), 1, -60, &Advert::default().bytes());
+        assert!(!nearby.offers()[0].take_out);
+        eventually("asked again", || host.w().connect_calls > asked);
+    });
+    rig.nearby.connect(ADDRESS);
+    hand.join().unwrap();
+    assert_eq!(rig.state(), Some(OfferState::Connected));
+}
+
+#[test]
+fn a_failure_with_both_buds_in_the_case_says_to_take_one_out() {
+    let rig = Rig::new(false);
+    rig.send(both_in_case());
+    assert!(!rig.offer().unwrap().take_out);
+    rig.nearby.connect(ADDRESS);
+    assert_eq!(rig.offer().map(|o| (o.state, o.take_out)), Some((OfferState::Failed, true)));
+    // Windows was asked more than once meanwhile.
+    assert!(rig.host.w().connect_calls > 1);
+    rig.send(Advert::default());
+    assert_eq!(rig.offer().map(|o| (o.state, o.take_out)), Some((OfferState::Failed, false)));
+}
+
+#[test]
+fn a_failure_with_a_bud_out_keeps_the_usual_advice() {
+    let rig = Rig::new(false);
+    rig.send(Advert::default());
+    rig.nearby.connect(ADDRESS);
+    assert_eq!(rig.offer().map(|o| (o.state, o.take_out)), Some((OfferState::Failed, false)));
+}
+
 #[test]
 fn no_link_within_the_budget_fails_and_retry_connects_again() {
     let rig = Rig::new(false);

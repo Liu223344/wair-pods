@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Zwei Ihrer AirPods sind in der Nähe.",
     "popup.multiSubThree": "Drei Ihrer AirPods sind in der Nähe.",
     "popup.multiSubOther": "{count} Ihrer AirPods sind in der Nähe.",
+    "popup.wearRequired": "Setzen Sie Ihre AirPods ein",
     "popup.connected": "Verbunden",
     "popup.failedTitle": "Verbindung fehlgeschlagen",
     "popup.failedBody": "Halten Sie Ihre AirPods nah an Ihren PC und versuchen Sie es erneut.",
+    "popup.takeOut": "Nehmen Sie zum Verbinden einen AirPod aus dem Ladecase.",
     "popup.tryAgain": "Erneut versuchen",
     "popup.nearbyA11y": "{name} sind in der Nähe. Verbinden?",
     "popup.metaLeft": "L {pct} %",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Popup für das AirPods-Case",
     "windows.casePopupDesc": "Zeigt Batterieinformationen an, wenn Sie das Case von AirPods öffnen, die bereits mit diesem PC verbunden sind.",
     "windows.connectOnOpen": "Beim Öffnen des Cases verbinden",
-    "windows.connectOnOpenDesc": "Wenn Sie das Case Ihrer AirPods in der Nähe dieses PCs öffnen, werden sie hier verbunden, auch wenn sie mit einem anderen Gerät verbunden sind."
+    "windows.connectOnOpenDesc": "Wenn Sie das Case Ihrer AirPods in der Nähe dieses PCs öffnen, werden sie hier verbunden, auch wenn sie mit einem anderen Gerät verbunden sind.",
+    "windows.askConnect": "Vor dem Verbinden fragen",
+    "windows.askConnectDesc": "Windows kann Ihre AirPods beim Öffnen des Cases von selbst verbinden. Ist diese Option aktiviert, trennt wair-pods sie, bis Sie auf „Verbinden“ klicken."
   }
 }

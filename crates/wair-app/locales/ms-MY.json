@@ -361,9 +361,11 @@
     "popup.multiSubTwo": "Dua peranti AirPods anda berada berdekatan.",
     "popup.multiSubThree": "Tiga peranti AirPods anda berada berdekatan.",
     "popup.multiSubOther": "{count} peranti AirPods anda berada berdekatan.",
+    "popup.wearRequired": "Pakai AirPods anda",
     "popup.connected": "Disambungkan",
     "popup.failedTitle": "Tidak dapat menyambung",
     "popup.failedBody": "Pastikan AirPods anda dekat dengan PC anda dan cuba lagi.",
+    "popup.takeOut": "Keluarkan satu AirPod daripada bekas untuk menyambung.",
     "popup.tryAgain": "Cuba lagi",
     "popup.nearbyA11y": "{name} berada berdekatan. Sambung?",
     "popup.metaLeft": "Kiri {pct}%",
@@ -379,6 +381,8 @@
     "windows.casePopup": "Tetingkap timbul bekas AirPods",
     "windows.casePopupDesc": "Tunjukkan maklumat bateri apabila anda membuka bekas AirPods yang sudah disambungkan ke PC ini.",
     "windows.connectOnOpen": "Sambung apabila bekas dibuka",
-    "windows.connectOnOpenDesc": "Membuka bekas AirPods anda berdekatan PC ini akan menyambungkannya di sini, walaupun ia disambungkan ke peranti lain."
+    "windows.connectOnOpenDesc": "Membuka bekas AirPods anda berdekatan PC ini akan menyambungkannya di sini, walaupun ia disambungkan ke peranti lain.",
+    "windows.askConnect": "Tanya sebelum menyambung",
+    "windows.askConnectDesc": "Windows boleh menyambungkan AirPods anda sendiri apabila bekas dibuka. Apabila ini dihidupkan, wair-pods memutuskan sambungannya sehingga anda menekan “Sambung”."
   }
 }
