@@ -365,6 +365,7 @@
     "popup.connected": "Povezano",
     "popup.failedTitle": "Povezivanje nije uspjelo",
     "popup.failedBody": "Provjerite jesu li slušalice AirPods blizu računala i pokušajte ponovno.",
+    "popup.takeOut": "Za povezivanje izvadite jednu slušalicu AirPods iz kutijice.",
     "popup.tryAgain": "Pokušaj ponovno",
     "popup.nearbyA11y": "{name} u blizini. Povezati?",
     "popup.metaLeft": "L {pct}%",

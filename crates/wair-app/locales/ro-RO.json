@@ -365,6 +365,7 @@
     "popup.connected": "Conectat",
     "popup.failedTitle": "Nu s-a putut conecta",
     "popup.failedBody": "Asigurați-vă că AirPods se află aproape de PC și încercați din nou.",
+    "popup.takeOut": "Scoateți o cască AirPods din casetă pentru conectare.",
     "popup.tryAgain": "Încercați din nou",
     "popup.nearbyA11y": "{name} sunt în apropiere. Le conectați?",
     "popup.metaLeft": "S {pct}%",

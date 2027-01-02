@@ -365,6 +365,7 @@
     "popup.connected": "متصل",
     "popup.failedTitle": "تعذّر الاتصال",
     "popup.failedBody": "تأكد من أن AirPods قريبة من الكمبيوتر، ثم حاول مرة أخرى.",
+    "popup.takeOut": "أخرج إحدى سماعتي AirPods من العلبة للاتصال.",
     "popup.tryAgain": "إعادة المحاولة",
     "popup.nearbyA11y": "{name} بالقرب منك. هل تريد الاتصال؟",
     "popup.metaLeft": "يسار {pct}%",

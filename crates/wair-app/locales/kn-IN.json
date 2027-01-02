@@ -365,6 +365,7 @@
     "popup.connected": "ಸಂಪರ್ಕಗೊಂಡಿದೆ",
     "popup.failedTitle": "ಸಂಪರ್ಕಿಸಲಾಗಲಿಲ್ಲ",
     "popup.failedBody": "ನಿಮ್ಮ AirPods ನಿಮ್ಮ ಪಿಸಿಗೆ ಹತ್ತಿರದಲ್ಲಿವೆ ಎಂದು ಖಚಿತಪಡಿಸಿಕೊಂಡು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "popup.takeOut": "ಸಂಪರ್ಕಿಸಲು ಕೇಸ್‌ನಿಂದ ಒಂದು AirPod ಅನ್ನು ಹೊರತೆಗೆಯಿರಿ.",
     "popup.tryAgain": "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
     "popup.nearbyA11y": "{name} ಹತ್ತಿರದಲ್ಲಿದೆ. ಸಂಪರ್ಕಿಸಬೇಕೆ?",
     "popup.metaLeft": "ಎಡ {pct}%",

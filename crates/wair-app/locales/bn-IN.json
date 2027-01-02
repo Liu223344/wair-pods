@@ -365,6 +365,7 @@
     "popup.connected": "সংযুক্ত",
     "popup.failedTitle": "সংযোগ করা যায়নি",
     "popup.failedBody": "আপনার AirPods পিসির কাছাকাছি আছে কি না দেখে নিয়ে আবার চেষ্টা করুন।",
+    "popup.takeOut": "কানেক্ট করতে কেস থেকে একটি AirPod বের করুন।",
     "popup.tryAgain": "আবার চেষ্টা করুন",
     "popup.nearbyA11y": "{name} কাছাকাছি আছে। সংযোগ করবেন?",
     "popup.metaLeft": "বাম {pct}%",

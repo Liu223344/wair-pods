@@ -365,6 +365,7 @@
     "popup.connected": "Bağlandı",
     "popup.failedTitle": "Bağlanılamadı",
     "popup.failedBody": "AirPods'unuzun bilgisayarınıza yakın olduğundan emin olup yeniden deneyin.",
+    "popup.takeOut": "Bağlanmak için bir AirPod'u kutudan çıkarın.",
     "popup.tryAgain": "Yeniden dene",
     "popup.nearbyA11y": "{name} yakında. Bağlanılsın mı?",
     "popup.metaLeft": "Sol %{pct}",

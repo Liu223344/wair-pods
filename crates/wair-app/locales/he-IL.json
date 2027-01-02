@@ -365,6 +365,7 @@
     "popup.connected": "מחובר",
     "popup.failedTitle": "לא ניתן להתחבר",
     "popup.failedBody": "יש לוודא שה-AirPods קרובות למחשב ולנסות שוב.",
+    "popup.takeOut": "כדי להתחבר, יש להוציא AirPod אחת מהמארז.",
     "popup.tryAgain": "ניסיון חוזר",
     "popup.nearbyA11y": "{name} בקרבת מקום. לחבר?",
     "popup.metaLeft": "שמאל {pct}%",

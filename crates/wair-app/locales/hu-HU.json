@@ -365,6 +365,7 @@
     "popup.connected": "Csatlakoztatva",
     "popup.failedTitle": "Nem sikerült csatlakozni",
     "popup.failedBody": "Vigye az AirPodsot a számítógép közelébe, és próbálja újra.",
+    "popup.takeOut": "A csatlakozáshoz vegye ki az egyik AirPodot a tokból.",
     "popup.tryAgain": "Újrapróbálás",
     "popup.nearbyA11y": "{name} a közelben van. Csatlakoztatja?",
     "popup.metaLeft": "B {pct}%",

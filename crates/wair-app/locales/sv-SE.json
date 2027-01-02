@@ -365,6 +365,7 @@
     "popup.connected": "Ansluten",
     "popup.failedTitle": "Kunde inte ansluta",
     "popup.failedBody": "Se till att dina AirPods är nära datorn och försök igen.",
+    "popup.takeOut": "Ta ut en AirPod ur etuiet för att ansluta.",
     "popup.tryAgain": "Försök igen",
     "popup.nearbyA11y": "{name} finns i närheten. Vill du ansluta?",
     "popup.metaLeft": "V {pct} %",

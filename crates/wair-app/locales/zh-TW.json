@@ -365,6 +365,7 @@
     "popup.connected": "已連線",
     "popup.failedTitle": "無法連線",
     "popup.failedBody": "請確定 AirPods 靠近你的電腦，然後再試一次。",
+    "popup.takeOut": "請從充電盒取出一隻 AirPod 以進行連線。",
     "popup.tryAgain": "再試一次",
     "popup.nearbyA11y": "{name} 就在附近。要連線嗎？",
     "popup.metaLeft": "左 {pct}%",

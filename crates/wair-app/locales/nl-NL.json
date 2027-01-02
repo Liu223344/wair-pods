@@ -365,6 +365,7 @@
     "popup.connected": "Verbonden",
     "popup.failedTitle": "Kan geen verbinding maken",
     "popup.failedBody": "Zorg dat je AirPods dicht bij je pc zijn en probeer het opnieuw.",
+    "popup.takeOut": "Haal een AirPod uit de case om verbinding te maken.",
     "popup.tryAgain": "Opnieuw proberen",
     "popup.nearbyA11y": "{name} zijn in de buurt. Verbinden?",
     "popup.metaLeft": "L {pct}%",

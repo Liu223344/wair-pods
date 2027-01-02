@@ -365,6 +365,7 @@
     "popup.connected": "Қосылды",
     "popup.failedTitle": "Қосылу мүмкін болмады",
     "popup.failedBody": "AirPods құлаққаптары компьютерге жақын тұрғанын тексеріп, қайталап көріңіз.",
+    "popup.takeOut": "Қосылу үшін AirPods құлаққабының біреуін қораптан шығарыңыз.",
     "popup.tryAgain": "Қайталау",
     "popup.nearbyA11y": "{name} жақын жерде. Қосылсын ба?",
     "popup.metaLeft": "Сол {pct}%",

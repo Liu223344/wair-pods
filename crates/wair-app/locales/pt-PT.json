@@ -365,6 +365,7 @@
     "popup.connected": "Ligado",
     "popup.failedTitle": "Não foi possível ligar",
     "popup.failedBody": "Certifique-se de que os AirPods estão perto do PC e tente novamente.",
+    "popup.takeOut": "Retire um AirPod da caixa para ligar.",
     "popup.tryAgain": "Tentar novamente",
     "popup.nearbyA11y": "Por perto: {name}. Ligar?",
     "popup.metaLeft": "E {pct}%",

@@ -365,6 +365,7 @@
     "popup.connected": "Tersambung",
     "popup.failedTitle": "Gagal menyambungkan",
     "popup.failedBody": "Pastikan AirPods Anda dekat dengan PC, lalu coba lagi.",
+    "popup.takeOut": "Keluarkan satu AirPod dari casing untuk menghubungkan.",
     "popup.tryAgain": "Coba lagi",
     "popup.nearbyA11y": "{name} ada di dekat sini. Sambungkan?",
     "popup.metaLeft": "Kiri {pct}%",

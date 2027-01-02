@@ -365,6 +365,7 @@
     "popup.connected": "Połączono",
     "popup.failedTitle": "Nie udało się połączyć",
     "popup.failedBody": "Upewnij się, że AirPods są blisko komputera, i spróbuj ponownie.",
+    "popup.takeOut": "Aby się połączyć, wyjmij jedną słuchawkę AirPods z etui.",
     "popup.tryAgain": "Spróbuj ponownie",
     "popup.nearbyA11y": "W pobliżu: {name}. Połączyć?",
     "popup.metaLeft": "L {pct}%",

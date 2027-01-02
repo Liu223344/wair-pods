@@ -113,8 +113,9 @@ struct Parts {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
-/// Link and attach budget, renewed once if the pair wakes during paging.
-const LINK_WAIT: Duration = Duration::from_secs(10);
+/// Link and attach budget, renewed once if the pair wakes during paging. Longer than one page
+/// (about 13 s).
+const LINK_WAIT: Duration = Duration::from_secs(15);
 /// Windows is asked again when the link is not up this long after the first request.
 const PAGE_RETRY_AFTER: Duration = Duration::from_secs(6);
 /// A link that closes this soon after coming up during a Connect was dropped, not lost.

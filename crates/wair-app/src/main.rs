@@ -270,6 +270,7 @@ fn batteries(s: &State, d: &Pair, p: &ui::Pal) -> Option<El> {
         right: popup::bat_of(live.right),
         case: popup::bat_of(live.case),
         headphone: popup::bat_of(live.headphone),
+        take_out: false,
     };
     let any = [dev.left, dev.right, dev.case, dev.headphone].iter().any(Option::is_some);
     any.then(|| popup::battery_row(&dev, HOME_ART_W, p).py(4.0))

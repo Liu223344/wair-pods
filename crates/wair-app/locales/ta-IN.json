@@ -365,6 +365,7 @@
     "popup.connected": "இணைக்கப்பட்டது",
     "popup.failedTitle": "இணைக்க முடியவில்லை",
     "popup.failedBody": "உங்கள் AirPods உங்கள் PCக்கு அருகில் இருப்பதை உறுதிசெய்து, மீண்டும் முயலவும்.",
+    "popup.takeOut": "இணைக்க, கேஸிலிருந்து ஒரு AirPodஐ வெளியே எடுக்கவும்.",
     "popup.tryAgain": "மீண்டும் முயல்",
     "popup.nearbyA11y": "{name} அருகில் உள்ளன. இணைக்கவா?",
     "popup.metaLeft": "இ {pct}%",

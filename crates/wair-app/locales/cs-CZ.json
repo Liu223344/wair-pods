@@ -365,6 +365,7 @@
     "popup.connected": "Připojeno",
     "popup.failedTitle": "Nepodařilo se připojit",
     "popup.failedBody": "Ujistěte se, že jsou sluchátka AirPods blízko počítače, a zkuste to znovu.",
+    "popup.takeOut": "Chcete-li se připojit, vyjměte jedno sluchátko AirPods z pouzdra.",
     "popup.tryAgain": "Zkusit znovu",
     "popup.nearbyA11y": "Poblíž je zařízení {name}. Připojit?",
     "popup.metaLeft": "L {pct} %",

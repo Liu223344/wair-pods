@@ -365,6 +365,7 @@
     "popup.connected": "接続しました",
     "popup.failedTitle": "接続できませんでした",
     "popup.failedBody": "AirPodsがPCの近くにあることを確認して、もう一度お試しください。",
+    "popup.takeOut": "接続するには、AirPodsの片方をケースから取り出してください。",
     "popup.tryAgain": "再試行",
     "popup.nearbyA11y": "{name}が近くにあります。接続しますか？",
     "popup.metaLeft": "左 {pct}%",

@@ -365,6 +365,7 @@
     "popup.connected": "Свързани",
     "popup.failedTitle": "Неуспешно свързване",
     "popup.failedBody": "Уверете се, че вашите AirPods са близо до компютъра, и опитайте отново.",
+    "popup.takeOut": "Извадете една от слушалките AirPods от кутията, за да се свържете.",
     "popup.tryAgain": "Опитай отново",
     "popup.nearbyA11y": "{name} са наблизо. Да се свържат ли?",
     "popup.metaLeft": "Л {pct}%",

@@ -365,6 +365,7 @@
     "popup.connected": "연결됨",
     "popup.failedTitle": "연결할 수 없음",
     "popup.failedBody": "AirPods이 PC 가까이에 있는지 확인한 후 다시 시도하세요.",
+    "popup.takeOut": "연결하려면 케이스에서 AirPod 한쪽을 꺼내세요.",
     "popup.tryAgain": "다시 시도",
     "popup.nearbyA11y": "근처에 있는 {name}에 연결하시겠습니까?",
     "popup.metaLeft": "왼쪽 {pct}%",

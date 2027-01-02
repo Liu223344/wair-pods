@@ -365,6 +365,7 @@
     "popup.connected": "Tilkoblet",
     "popup.failedTitle": "Kunne ikke koble til",
     "popup.failedBody": "Sørg for at AirPods er nær PC-en, og prøv igjen.",
+    "popup.takeOut": "Ta en AirPod ut av etuiet for å koble til.",
     "popup.tryAgain": "Prøv igjen",
     "popup.nearbyA11y": "{name} er i nærheten. Vil du koble til?",
     "popup.metaLeft": "V {pct}%",

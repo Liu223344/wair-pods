@@ -365,6 +365,7 @@
     "popup.connected": "કનેક્ટ થયું",
     "popup.failedTitle": "કનેક્ટ થઈ શક્યું નથી",
     "popup.failedBody": "ખાતરી કરો કે તમારા AirPods તમારા PC ની નજીક છે, પછી ફરી પ્રયાસ કરો.",
+    "popup.takeOut": "કનેક્ટ કરવા માટે કેસમાંથી એક AirPod બહાર કાઢો.",
     "popup.tryAgain": "ફરી પ્રયાસ કરો",
     "popup.nearbyA11y": "{name} નજીકમાં છે. કનેક્ટ કરીએ?",
     "popup.metaLeft": "ડાબું {pct}%",

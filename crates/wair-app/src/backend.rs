@@ -804,7 +804,7 @@ impl Core {
         {
             offers.push(NearbyOffer {
                 address, name: adv.name.clone(), model: adv.model,
-                batteries: adv.batteries, state: OfferState::Offer,
+                batteries: adv.batteries, state: OfferState::Offer, take_out: false,
             });
         }
         let case_card = match (popup.address, last.as_ref()) {

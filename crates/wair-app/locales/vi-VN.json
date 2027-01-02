@@ -365,6 +365,7 @@
     "popup.connected": "Đã kết nối",
     "popup.failedTitle": "Không thể kết nối",
     "popup.failedBody": "Hãy đảm bảo AirPods ở gần PC rồi thử lại.",
+    "popup.takeOut": "Lấy một bên AirPod ra khỏi hộp sạc để kết nối.",
     "popup.tryAgain": "Thử lại",
     "popup.nearbyA11y": "{name} đang ở gần. Kết nối?",
     "popup.metaLeft": "T {pct}%",

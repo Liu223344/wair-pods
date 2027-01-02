@@ -365,6 +365,7 @@
     "popup.connected": "Verbunden",
     "popup.failedTitle": "Verbindung fehlgeschlagen",
     "popup.failedBody": "Halten Sie Ihre AirPods nah an Ihren PC und versuchen Sie es erneut.",
+    "popup.takeOut": "Nehmen Sie zum Verbinden einen AirPod aus dem Ladecase.",
     "popup.tryAgain": "Erneut versuchen",
     "popup.nearbyA11y": "{name} sind in der Nähe. Verbinden?",
     "popup.metaLeft": "L {pct} %",

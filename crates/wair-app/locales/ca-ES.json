@@ -365,6 +365,7 @@
     "popup.connected": "Connectat",
     "popup.failedTitle": "No s'ha pogut connectar",
     "popup.failedBody": "Comprova que els AirPods siguin a prop del PC i torna-ho a provar.",
+    "popup.takeOut": "Treu un AirPod de l'estoig per connectar-te.",
     "popup.tryAgain": "Torna-ho a provar",
     "popup.nearbyA11y": "{name} són a prop. Vols connectar-los?",
     "popup.metaLeft": "E {pct}%",

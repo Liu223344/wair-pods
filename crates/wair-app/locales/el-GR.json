@@ -365,6 +365,7 @@
     "popup.connected": "Συνδέθηκαν",
     "popup.failedTitle": "Αδυναμία σύνδεσης",
     "popup.failedBody": "Βεβαιωθείτε ότι τα AirPods βρίσκονται κοντά στον υπολογιστή και δοκιμάστε ξανά.",
+    "popup.takeOut": "Βγάλτε ένα AirPod από τη θήκη για να συνδεθείτε.",
     "popup.tryAgain": "Επανάληψη",
     "popup.nearbyA11y": "Τα {name} βρίσκονται κοντά. Σύνδεση;",
     "popup.metaLeft": "Α {pct}%",

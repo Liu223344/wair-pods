@@ -73,6 +73,8 @@ pub struct Device {
     pub case: Option<Bat>,
     /// Over-ear headphones report one battery.
     pub headphone: Option<Bat>,
+    /// The connect needs a bud out of the case ([`NearbyOffer::take_out`](wair_core::nearby::NearbyOffer)).
+    pub take_out: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -364,7 +366,7 @@ pub fn setup(s: &mut PopupState, waker: Waker) {
 // ---- mock devices -----------------------------------------------------------------------------
 
 fn demo(name: &str, art: &'static str, [left, right, case, headphone]: [Option<Bat>; 4]) -> Device {
-    Device { address: 0, name: name.into(), art, left, right, case, headphone }
+    Device { address: 0, name: name.into(), art, left, right, case, headphone, take_out: false }
 }
 fn pro3_in_case() -> Device { demo("AirPods Pro 3", "pro", [bat(85, true), bat(90, true), bat(65, false), None]) }
 fn pro3() -> Device { demo("AirPods Pro 3", "pro", [bat(85, false), bat(90, false), bat(65, false), None]) }
@@ -627,7 +629,7 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
         Device {
             address: pair.address, name: pair.name.clone(), art: art_of(pair.model.art),
             left: bat_of(live.left), right: bat_of(live.right),
-            case: bat_of(live.case), headphone: bat_of(live.headphone),
+            case: bat_of(live.case), headphone: bat_of(live.headphone), take_out: false,
         }
     });
     let controls = snap.live.clone().filter(|_| !snap.limited());
@@ -693,6 +695,7 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
                     right: bat_of(o.batteries.right),
                     case: bat_of(o.batteries.case),
                     headphone: bat_of(o.batteries.headphone),
+                    take_out: o.take_out,
                 })
                 .collect();
             let view = match offers.as_slice() {
@@ -725,6 +728,7 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
                 right: bat_of(b.right),
                 case: bat_of(b.case),
                 headphone: bat_of(b.headphone),
+                take_out: false,
             };
             (vec![d], if auto { View::CaseOpen } else { View::Batteries }, *presentation)
         } else {
@@ -909,7 +913,7 @@ pub fn view(s: &PopupState, cx: &mut Cx<PopupState>) -> El {
     let p = ui::pal(ui::begin_frame(cx.system_dark()));
     let body = match s.view {
         View::Several => several(s, &p),
-        View::Failed => failed(&p),
+        View::Failed => failed(s, &p),
         _ => device(s, &p),
     };
     // A zero-opacity subtree is culled. Prime text, images and shadows on the
@@ -1140,7 +1144,13 @@ fn device(s: &PopupState, p: &Pal) -> El {
                     .on_press(move |s: &mut PopupState, tx: &mut Tx| connect(s, index, tx)))
                 .child(ui::subtle("not-now", &t("popup.notNow"), p).on_press(dismiss)));
         }
-        View::Connecting => c = c.child(connecting(s, p)),
+        View::Connecting => {
+            if d.take_out {
+                c = c.child(text(t("popup.takeOut")).font(TextStyle::new(13.0, 550.0)).color(p.ink.alpha(0.75))
+                    .wrap().align(Align::Center).w(250.0));
+            }
+            c = c.child(connecting(s, p));
+        }
         _ => {}
     }
     c
@@ -1268,12 +1278,13 @@ fn several(s: &PopupState, p: &Pal) -> El {
         .child(row().w_full().center().child(open_main_link(p)))
 }
 
-fn failed(p: &Pal) -> El {
+fn failed(s: &PopupState, p: &Pal) -> El {
+    let body = if s.devices.get(s.active).is_some_and(|d| d.take_out) { "popup.takeOut" } else { "popup.failedBody" };
     col().key("failed").w_full().gap(12.0).items_center().pt(18.0)
         .child(el().size(60.0, 60.0).radius(30.0).center().fill(ui::amber().alpha(0.18))
             .child(icon(&ui::WARNING, 30.0).color(ui::amber())))
         .child(label(&t("popup.failedTitle"), 19.0, 680.0, p.ink.alpha(0.94)))
-        .child(text(t("popup.failedBody"))
+        .child(text(t(body))
             .font(TextStyle::new(13.0, 500.0)).color(p.ink.alpha(0.6)).wrap().align(Align::Center).w(250.0))
         .child(col().key("actions").w_full().gap(8.0).pt(6.0)
             .child(ui::primary("retry", &t("popup.tryAgain"), false)
@@ -1305,6 +1316,8 @@ pub const SCENES: &[Scene] = &[
     ("case-open", |s| still(s, Demo::CaseOpen)),
     ("nearby", |s| still(s, Demo::Nearby)),
     ("connecting", |s| { still(s, Demo::Nearby); s.view = View::Connecting; }),
+    ("connecting-case", |s| { still(s, Demo::Nearby); s.view = View::Connecting; s.devices[0].take_out = true; }),
+    ("failed-case", |s| { still(s, Demo::Fails); s.view = View::Failed; s.devices[0].take_out = true; }),
     ("offline", |s| offline_scene(s, backend::Conn::NotConnected)),
     ("reconnect", |s| offline_scene(s, backend::Conn::Connecting)),
     ("linked", |s| offline_scene(s, backend::Conn::Connected)),
@@ -1342,7 +1355,7 @@ mod tests {
         let address = pair.address;
         snap.offers.push(wair_core::nearby::NearbyOffer {
             address, name: pair.name.clone(), model: pair.model,
-            batteries: Default::default(), state: OfferState::Connected,
+            batteries: Default::default(), state: OfferState::Connected, take_out: false,
         });
         let mut s = PopupState::default();
         let mut tx = Tx::default();
@@ -1393,7 +1406,7 @@ mod tests {
         let pair = &snap.pairs[0];
         snap.offers = vec![wair_core::nearby::NearbyOffer {
             address: pair.address, name: pair.name.clone(), model: pair.model,
-            batteries: Default::default(), state,
+            batteries: Default::default(), state, take_out: false,
         }];
         snap
     }
@@ -1560,7 +1573,7 @@ mod tests {
         let pair = &snap.pairs[0];
         let offer = wair_core::nearby::NearbyOffer {
             address: pair.address, name: pair.name.clone(), model: pair.model,
-            batteries: Default::default(), state: OfferState::Offer,
+            batteries: Default::default(), state: OfferState::Offer, take_out: false,
         };
         for i in 0..1000 {
             let clock = i as f64 * 0.3;

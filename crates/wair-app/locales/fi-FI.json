@@ -365,6 +365,7 @@
     "popup.connected": "Yhdistetty",
     "popup.failedTitle": "Yhdistäminen epäonnistui",
     "popup.failedBody": "Varmista, että AirPods-kuulokkeet ovat lähellä tietokonetta, ja yritä uudelleen.",
+    "popup.takeOut": "Yhdistä ottamalla toinen AirPod-kuuloke kotelosta.",
     "popup.tryAgain": "Yritä uudelleen",
     "popup.nearbyA11y": "{name} on lähellä. Yhdistetäänkö?",
     "popup.metaLeft": "V {pct} %",

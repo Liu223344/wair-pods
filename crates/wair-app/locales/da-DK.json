@@ -365,6 +365,7 @@
     "popup.connected": "Forbundet",
     "popup.failedTitle": "Kunne ikke oprette forbindelse",
     "popup.failedBody": "Sørg for, at dine AirPods er tæt på din pc, og prøv igen.",
+    "popup.takeOut": "Tag en AirPod ud af etuiet for at oprette forbindelse.",
     "popup.tryAgain": "Prøv igen",
     "popup.nearbyA11y": "{name} er i nærheden. Vil du oprette forbindelse?",
     "popup.metaLeft": "V {pct} %",

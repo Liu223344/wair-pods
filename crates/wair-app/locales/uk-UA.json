@@ -365,6 +365,7 @@
     "popup.connected": "Під'єднано",
     "popup.failedTitle": "Не вдалося під'єднатися",
     "popup.failedBody": "Переконайтеся, що AirPods поруч із ПК, і спробуйте ще раз.",
+    "popup.takeOut": "Щоб підключитися, вийміть один навушник AirPods із футляра.",
     "popup.tryAgain": "Повторити",
     "popup.nearbyA11y": "{name} поруч. Під'єднати?",
     "popup.metaLeft": "Л {pct}%",

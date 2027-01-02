@@ -365,6 +365,7 @@
     "popup.connected": "Conectados",
     "popup.failedTitle": "No se pudo conectar",
     "popup.failedBody": "Asegúrate de que tus AirPods estén cerca de tu computadora y vuelve a intentarlo.",
+    "popup.takeOut": "Saca un AirPod del estuche para conectarte.",
     "popup.tryAgain": "Reintentar",
     "popup.nearbyA11y": "{name} están cerca. ¿Conectar?",
     "popup.metaLeft": "I {pct}%",

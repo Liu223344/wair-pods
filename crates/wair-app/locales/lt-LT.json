@@ -365,6 +365,7 @@
     "popup.connected": "Prijungta",
     "popup.failedTitle": "Nepavyko prijungti",
     "popup.failedBody": "Įsitikinkite, kad „AirPods“ yra arti kompiuterio, ir bandykite dar kartą.",
+    "popup.takeOut": "Kad prisijungtumėte, išimkite vieną „AirPod“ iš dėklo.",
     "popup.tryAgain": "Bandyti dar kartą",
     "popup.nearbyA11y": "{name} netoliese. Prijungti?",
     "popup.metaLeft": "K {pct}%",
