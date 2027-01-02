@@ -440,9 +440,9 @@ impl WinUsbDevice {
         (if ok != 0 { 0 } else { last_error() }, got)
     }
 
-    /// USB/IP speed of the device (2 full, 3 high), clamping WinUSB's `1` (low speed) up to
-    /// full speed so Bluetooth adapters on controllers that misreport low speed still get
-    /// proper bulk/isochronous scheduling in usbip-win2.
+    /// USB/IP speed of the device (2 full, 3 high). WinUSB documents 1 as "full-speed or lower", so it
+    /// is full speed here: as low speed (1.5 Mbps) a Bluetooth adapter's audio stutters, and no
+    /// adapter is that slow, as its bulk endpoints need full speed. Also full speed if unknown.
     pub(crate) fn speed(&self) -> u32 {
         let mut speed = 0u8;
         let mut length = 1u32;
