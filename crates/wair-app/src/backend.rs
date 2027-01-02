@@ -190,18 +190,29 @@ fn pair_of_model<'a>(devices: &'a [KnownDevice], model: &AirPodsModel) -> Option
 /// Exact levels older than this give way to the clear ones.
 const EXACT_FRESH: Duration = Duration::from_secs(30);
 
-/// Issue #29: once Windows has set the pair's audio up, logs whether its speaker endpoint opens;
-/// a stored format that differs from the link's leaves it silent. Logged only, for now.
-fn check_render_format(address: u64) {
+/// Issue #29: once Windows has set the pair's audio up, makes sure its speaker endpoint opens. A
+/// stored format that differs from the link's leaves the pair silent, so it is set to the link's.
+/// The endpoint can take some seconds to appear, so it is looked at again until it opens; then no
+/// more, as each look opens it.
+fn repair_render_format(address: u64) {
+    use wair_win::audio::RenderFormat;
     let started = thread::Builder::new().name("render-format".into()).spawn(move || {
-        thread::sleep(Duration::from_secs(8));
         let mac = wair_core::mac::format(address);
-        match wair_win::audio::check_render_format(address) {
-            Ok(wair_win::audio::RenderFormat::Mismatch { rate, link_rates }) => log::warn!(
-                "audio {mac}: the speaker endpoint does not open at its stored {rate} Hz (AUDCLNT_E_UNSUPPORTED_FORMAT); it takes {link_rates:?} Hz.                  Setting its format in Sound settings to that rate brings the sound back (issue #29)"
-            ),
-            Ok(found) => log::info!("audio {mac}: speaker endpoint {found:?}"),
-            Err(e) => log::info!("audio {mac}: speaker endpoint not checked: {e}"),
+        for wait in [3, 5, 12] {
+            thread::sleep(Duration::from_secs(wait));
+            match wair_win::audio::repair_render_format(address) {
+                Ok(RenderFormat::Repaired { from, to }) => {
+                    log::warn!("audio {mac}: the speaker endpoint did not open at {from} Hz, set to the link's {to} Hz");
+                    return;
+                }
+                Ok(RenderFormat::Ok { rate }) => {
+                    log::info!("audio {mac}: speaker endpoint opens at {rate} Hz");
+                    return;
+                }
+                Ok(found @ RenderFormat::Mismatch { .. }) => log::warn!("audio {mac}: speaker endpoint {found:?}, it opens at neither rate"),
+                Ok(found) => log::info!("audio {mac}: speaker endpoint {found:?}"),
+                Err(e) => log::info!("audio {mac}: speaker endpoint not checked: {e}"),
+            }
         }
     });
     if let Err(e) = started {
@@ -483,7 +494,7 @@ impl Core {
                 if let Some(m) = self.media() {
                     m.attached(a);
                 }
-                check_render_format(a);
+                repair_render_format(a);
                 self.heart_overlay_auto_start(a);
                 self.mark();
             }

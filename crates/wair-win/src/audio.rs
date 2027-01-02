@@ -20,7 +20,7 @@ use windows::Win32::Media::KernelStreaming::{
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
 use windows::Win32::System::Variant::VT_CLSID;
-use windows::core::{GUID, HRESULT, PCWSTR};
+use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, PCWSTR};
 
 use crate::{bluetooth, com, wide};
 
@@ -29,6 +29,18 @@ fn enumerator() -> windows::core::Result<IMMDeviceEnumerator> {
     // SAFETY: a plain activation.
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
+
+/// Windows' own interface to the sound settings (undocumented, the same since Windows 7): what the
+/// Sound settings page calls to change a device's format. Only the first methods are declared.
+#[windows::core::interface("F8679F50-850A-41CF-9C72-430F290290C8")]
+unsafe trait IPolicyConfig: IUnknown {
+    fn get_mix_format(&self, device: PCWSTR, format: *mut *mut WAVEFORMATEX) -> HRESULT;
+    fn get_device_format(&self, device: PCWSTR, default: BOOL, format: *mut *mut WAVEFORMATEX) -> HRESULT;
+    fn reset_device_format(&self, device: PCWSTR) -> HRESULT;
+    fn set_device_format(&self, device: PCWSTR, format: *mut WAVEFORMATEX, mix: *mut WAVEFORMATEX) -> HRESULT;
+}
+
+const POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
 fn other(e: windows::core::Error) -> io::Error { io::Error::other(e) }
 
@@ -129,46 +141,90 @@ pub enum RenderFormat {
     NoEndpoint,
     /// Windows can open the endpoint in its format.
     Ok { rate: u32 },
-    /// Issue #29: the endpoint's stored format does not match the link, so nothing plays.
-    /// `link_rates` are the rates the endpoint takes in exclusive mode instead.
-    Mismatch { rate: u32, link_rates: Vec<u32> },
+    /// Issue #29: the endpoint's stored format did not match the link, so nothing played. It was set
+    /// to the link's rate and opens now.
+    Repaired { from: u32, to: u32 },
+    /// As above, but the endpoint takes neither rate (yet).
+    Mismatch { rate: u32 },
 }
 
-/// Opens the pair's active speaker endpoint in shared mode, as any player would, without
-/// playing. When that fails with AUDCLNT_E_UNSUPPORTED_FORMAT the endpoint's stored format
-/// (Sound settings > device > format) differs from the A2DP link's: the rates the endpoint takes
-/// are probed, to log what would repair it.
-pub fn check_render_format(address: u64) -> io::Result<RenderFormat> {
-    let Some(container) = bluetooth::container_id(address) else { return Ok(RenderFormat::NoEndpoint) };
-    let devices = enumerator().map_err(other)?;
-    // SAFETY: COM calls on live objects; the mix format is freed after use.
+/// Opens the pair's active speaker endpoint in shared mode, as any player would, without playing.
+/// Its rate, and whether Windows takes its stored format (Sound settings > device > format).
+fn opens(endpoint: &IMMDevice) -> windows::core::Result<(u32, bool)> {
+    // SAFETY: COM calls on a live endpoint; the mix format is freed after use, the client is
+    // released unstarted.
     unsafe {
-        let endpoints = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).map_err(other)?;
-        for i in 0..endpoints.GetCount().map_err(other)? {
-            let Ok(endpoint) = endpoints.Item(i) else { continue };
-            if !container_of(&endpoint).is_some_and(|c| same(&c, &container)) {
-                continue;
-            }
-            let client = endpoint.Activate::<IAudioClient>(CLSCTX_ALL, None).map_err(other)?;
-            let mix = client.GetMixFormat().map_err(other)?;
-            let format = *mix;
-            // 1 s of buffer; the client is released unstarted.
-            let opened = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 10_000_000, 0, mix, None);
-            CoTaskMemFree(Some(mix.cast()));
-            return Ok(match opened {
-                Ok(()) => RenderFormat::Ok { rate: format.nSamplesPerSec },
-                Err(e) if e.code() == AUDCLNT_E_UNSUPPORTED_FORMAT => {
-                    let link_rates = [44_100u32, 48_000]
-                        .into_iter()
-                        .filter(|&rate| rate != format.nSamplesPerSec && takes_pcm(&endpoint, rate))
-                        .collect();
-                    RenderFormat::Mismatch { rate: format.nSamplesPerSec, link_rates }
-                }
-                Err(e) => return Err(other(e)),
-            });
+        let client = endpoint.Activate::<IAudioClient>(CLSCTX_ALL, None)?;
+        let mix = client.GetMixFormat()?;
+        let rate = (*mix).nSamplesPerSec;
+        // 1 s of buffer.
+        let opened = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 10_000_000, 0, mix, None);
+        CoTaskMemFree(Some(mix.cast()));
+        match opened {
+            Ok(()) => Ok((rate, true)),
+            Err(e) if e.code() == AUDCLNT_E_UNSUPPORTED_FORMAT => Ok((rate, false)),
+            Err(e) => Err(e),
         }
     }
+}
+
+/// Checks that the pair's active speaker endpoint opens. The A2DP link runs at 44.1 or 48 kHz, as
+/// each connection settles it, but Windows keeps the endpoint's last format; when they differ every
+/// player fails with AUDCLNT_E_UNSUPPORTED_FORMAT and moves to another output. Then the endpoint is
+/// set to the rate it takes, as Sound settings would. An endpoint that opens is left alone.
+pub fn repair_render_format(address: u64) -> io::Result<RenderFormat> {
+    let Some(container) = bluetooth::container_id(address) else { return Ok(RenderFormat::NoEndpoint) };
+    let devices = enumerator().map_err(other)?;
+    // SAFETY: COM calls on live objects.
+    let endpoints = unsafe { devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.map_err(other)?;
+    // SAFETY: as above.
+    for i in 0..unsafe { endpoints.GetCount() }.map_err(other)? {
+        // SAFETY: as above.
+        let Ok(endpoint) = (unsafe { endpoints.Item(i) }) else { continue };
+        if !container_of(&endpoint).is_some_and(|c| same(&c, &container)) {
+            continue;
+        }
+        let (rate, opened) = opens(&endpoint).map_err(other)?;
+        if opened {
+            return Ok(RenderFormat::Ok { rate });
+        }
+        let Some(to) = [44_100, 48_000].into_iter().find(|&r| r != rate && takes_pcm(&endpoint, r)) else {
+            return Ok(RenderFormat::Mismatch { rate });
+        };
+        set_rate(&endpoint, to).map_err(other)?;
+        return Ok(match opens(&endpoint).map_err(other)? {
+            (to, true) => RenderFormat::Repaired { from: rate, to },
+            (rate, false) => RenderFormat::Mismatch { rate },
+        });
+    }
     Ok(RenderFormat::NoEndpoint)
+}
+
+/// Sets the endpoint's stored format to `rate`, keeping its channels and sample size.
+fn set_rate(endpoint: &IMMDevice, rate: u32) -> windows::core::Result<()> {
+    // SAFETY: COM calls on live objects; the formats and the ID are COM allocations, read and
+    // changed only in their WAVEFORMATEX head and freed once.
+    unsafe {
+        let policy: IPolicyConfig = CoCreateInstance(&POLICY_CONFIG, None, CLSCTX_ALL)?;
+        let id = endpoint.GetId()?;
+        let device = PCWSTR(id.0);
+        let (mut format, mut mix) = (ptr::null_mut::<WAVEFORMATEX>(), ptr::null_mut::<WAVEFORMATEX>());
+        let mut done = policy.get_device_format(device, BOOL(0), &mut format).ok();
+        if done.is_ok() {
+            done = policy.get_mix_format(device, &mut mix).ok();
+        }
+        if done.is_ok() && !format.is_null() && !mix.is_null() {
+            for f in [format, mix] {
+                (*f).nSamplesPerSec = rate;
+                (*f).nAvgBytesPerSec = rate * u32::from((*f).nBlockAlign);
+            }
+            done = policy.set_device_format(device, format, mix).ok();
+        }
+        CoTaskMemFree(Some(format.cast()));
+        CoTaskMemFree(Some(mix.cast()));
+        CoTaskMemFree(Some(id.0.cast()));
+        done
+    }
 }
 
 /// The endpoint takes 16-bit stereo PCM at `rate` in exclusive mode.
@@ -225,7 +281,7 @@ fn one_shot(address: u64, property: KSPROPERTY_BTAUDIO, hands_free_only: bool) -
 mod tests {
     use super::*;
 
-    /// Reads only: the default output and the pair's audio filters.
+    /// The default output and the pair's audio filters. Changes only a speaker format that doesn't open.
     /// `WAIR_AAP_ADDRESS=AABBCCDDEEFF cargo test -p wair-win live_audio -- --ignored --nocapture`
     #[test]
     #[ignore = "needs a paired pair"]
@@ -234,7 +290,7 @@ mod tests {
         println!("container: {:?}", bluetooth::container_id(address).map(|g| g.data1));
         println!("default output: {:?}", is_default_output(address));
         println!("filters: {:?}", filters(&enumerator().unwrap(), address, false));
-        println!("render format: {:?}", check_render_format(address));
+        println!("render format: {:?}", repair_render_format(address));
         println!("hands-free mic in use: {:?}", hands_free_mic_in_use(address));
     }
 }

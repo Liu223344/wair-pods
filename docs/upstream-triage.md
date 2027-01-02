@@ -690,7 +690,7 @@ Not pushed. Each needs the live check named; "done" marks the ones checked on 20
 | #15: optional percentage in the tray icon | `feat(tray): optional battery percentage in the tray icon` | look at the tray |
 | #55: optional connect when the case opens | `feat(nearby): optional connect when the case opens` | AirPods and a phone |
 | #54: `state.json` and `--listening-mode` | `feat(app): state file and --listening-mode for other apps` | done: `--listening-mode anc` from a second launch, `state.json` written |
-| #29: speaker endpoint format check, logged | `feat(audio): log a speaker endpoint whose stored format does not open` | logs `Ok` here (44.1 kHz, 48 kHz with Hands-Free on); the mismatch needs a machine that has it |
+| #29: speaker endpoint format check, repaired since 2026-12-29 with `IPolicyConfig::SetDeviceFormat` | `feat(audio): log a speaker endpoint whose stored format does not open`, `fix(audio): repair a speaker endpoint whose stored format does not open` | the mismatch showed here on 2026-12-29: stored 48 kHz, link 44.1 kHz, 0x88890008; the repair itself still needs a live mismatch |
 | Heart rate row in Features (the C# app has it) | `feat(pages): heart rate switch and reading` | AirPods Pro 3 |
 | PR #49: heart-rate overlay, top right, click-through; `heartOverlay` with upstream's names. The unlocked mode (drag, position) and the size came later. Not ported: the graph style, resizing with the wheel | `feat(app): heart-rate overlay` | AirPods Pro 3, over a game |
 
