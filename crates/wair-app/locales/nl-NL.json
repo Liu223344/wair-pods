@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Twee van je AirPods zijn in de buurt.",
     "popup.multiSubThree": "Drie van je AirPods zijn in de buurt.",
     "popup.multiSubOther": "{count} van je AirPods zijn in de buurt.",
+    "popup.wearRequired": "Doe je AirPods in",
     "popup.connected": "Verbonden",
     "popup.failedTitle": "Kan geen verbinding maken",
     "popup.failedBody": "Zorg dat je AirPods dicht bij je pc zijn en probeer het opnieuw.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Pop-up voor AirPods-case",
     "windows.casePopupDesc": "Toon batterij-informatie wanneer je de case opent van AirPods die al met deze pc zijn verbonden.",
     "windows.connectOnOpen": "Verbinden als de case opengaat",
-    "windows.connectOnOpenDesc": "Als je de case van je AirPods opent in de buurt van deze pc, maken ze hier verbinding, ook als ze met een ander apparaat verbonden zijn."
+    "windows.connectOnOpenDesc": "Als je de case van je AirPods opent in de buurt van deze pc, maken ze hier verbinding, ook als ze met een ander apparaat verbonden zijn.",
+    "windows.askConnect": "Vragen vóór het verbinden",
+    "windows.askConnectDesc": "Windows kan je AirPods uit zichzelf verbinden als de case opengaat. Met deze optie verbreekt wair-pods de verbinding tot je op “Verbinden” klikt."
   }
 }

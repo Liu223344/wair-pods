@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "زوجان من AirPods الخاصة بك بالقرب منك.",
     "popup.multiSubThree": "ثلاثة أزواج من AirPods الخاصة بك بالقرب منك.",
     "popup.multiSubOther": "عدد AirPods الخاصة بك القريبة منك: {count}.",
+    "popup.wearRequired": "ضع AirPods في أذنيك",
     "popup.connected": "متصل",
     "popup.failedTitle": "تعذّر الاتصال",
     "popup.failedBody": "تأكد من أن AirPods قريبة من الكمبيوتر، ثم حاول مرة أخرى.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "نافذة علبة AirPods المنبثقة",
     "windows.casePopupDesc": "عرض معلومات البطارية عند فتح علبة AirPods المتصلة بالفعل بهذا الكمبيوتر.",
     "windows.connectOnOpen": "الاتصال عند فتح العلبة",
-    "windows.connectOnOpenDesc": "يؤدي فتح علبة AirPods بالقرب من هذا الكمبيوتر إلى توصيلها به، حتى لو كانت متصلة بجهاز آخر."
+    "windows.connectOnOpenDesc": "يؤدي فتح علبة AirPods بالقرب من هذا الكمبيوتر إلى توصيلها به، حتى لو كانت متصلة بجهاز آخر.",
+    "windows.askConnect": "السؤال قبل الاتصال",
+    "windows.askConnectDesc": "يمكن أن يوصل Windows سماعات AirPods تلقائيًا عند فتح العلبة. عند تفعيل هذا الخيار، يقطع wair-pods اتصالها حتى تضغط على “اتصال”."
   }
 }

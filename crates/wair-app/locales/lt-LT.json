@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Netoliese yra dvi jūsų „AirPods“ poros.",
     "popup.multiSubThree": "Netoliese yra trys jūsų „AirPods“ poros.",
     "popup.multiSubOther": "Jūsų „AirPods“ porų netoliese: {count}.",
+    "popup.wearRequired": "Užsidėkite „AirPods“",
     "popup.connected": "Prijungta",
     "popup.failedTitle": "Nepavyko prijungti",
     "popup.failedBody": "Įsitikinkite, kad „AirPods“ yra arti kompiuterio, ir bandykite dar kartą.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "„AirPods“ dėklo iškylantysis langas",
     "windows.casePopupDesc": "Rodyti akumuliatoriaus informaciją atidarius prie šio kompiuterio jau prijungtų „AirPods“ dėklą.",
     "windows.connectOnOpen": "Prijungti atidarius dėklą",
-    "windows.connectOnOpenDesc": "Atidarius „AirPods“ dėklą šalia šio kompiuterio, jie prijungiami čia, net jei yra prijungti prie kito įrenginio."
+    "windows.connectOnOpenDesc": "Atidarius „AirPods“ dėklą šalia šio kompiuterio, jie prijungiami čia, net jei yra prijungti prie kito įrenginio.",
+    "windows.askConnect": "Klausti prieš prijungiant",
+    "windows.askConnectDesc": "Atidarius dėklą „Windows“ gali pati prijungti „AirPods“. Įjungus šią parinktį, „wair-pods“ juos atjungia, kol paspausite „Prijungti“."
   }
 }

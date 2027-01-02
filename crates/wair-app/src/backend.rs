@@ -128,6 +128,8 @@ pub struct Prefs {
     pub case_popup: bool,
     /// Connect a pair whose case opens nearby.
     pub connect_on_open: bool,
+    /// Drop Windows' own link as a case opens and wait for Connect.
+    pub ask_before_connect: bool,
     /// The heart-rate overlay (defaults while the file has none).
     pub heart_overlay: wair_core::settings::HeartOverlay,
     /// "system" or a locale code.
@@ -776,6 +778,7 @@ impl Core {
             Prefs {
                 case_popup: ui.show_case_popup != Some(false),
                 connect_on_open: ui.connect_on_case_open == Some(true),
+                ask_before_connect: ui.asks_before_connect(),
                 heart_overlay: store.settings.heart_overlay.clone().unwrap_or_default(),
                 language: ui.language.clone(),
                 startup: wair_win::startup::is_enabled(),
@@ -793,7 +796,7 @@ impl Core {
         // If Windows got the link before the advert, Nearby had no opportunity to
         // create an offer. Keep Connect available while that link is being dropped.
         let mut offers = offers;
-        if !prefs.connect_on_open && !limited
+        if prefs.ask_before_connect && !limited
             && let (Some(address), Some(adv)) = (popup.address, last.as_ref())
             && address == adv.address && adv.lid_open && adv.bud_in_case
             && attached != Some(address) && !offers.iter().any(|o| o.address == address)
@@ -1255,6 +1258,20 @@ impl Core {
         self.save_ui("connect on case open", |ui| {
             let changed = ui.connect_on_case_open != Some(on);
             ui.connect_on_case_open = Some(on);
+            if on && ui.ask_before_connect.is_some() {
+                ui.ask_before_connect = Some(false);
+            }
+            changed
+        });
+    }
+
+    pub fn set_ask_before_connect(&self, on: bool) {
+        self.save_ui("ask before connect", |ui| {
+            let changed = ui.ask_before_connect != Some(on);
+            ui.ask_before_connect = Some(on);
+            if on && ui.connect_on_case_open.is_some() {
+                ui.connect_on_case_open = Some(false);
+            }
             changed
         });
     }

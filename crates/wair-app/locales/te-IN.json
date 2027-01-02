@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "మీ AirPodsలో రెండు జతలు దగ్గరలో ఉన్నాయి.",
     "popup.multiSubThree": "మీ AirPodsలో మూడు జతలు దగ్గరలో ఉన్నాయి.",
     "popup.multiSubOther": "మీ AirPodsలో {count} జతలు దగ్గరలో ఉన్నాయి.",
+    "popup.wearRequired": "మీ AirPods ధరించండి",
     "popup.connected": "కనెక్ట్ అయింది",
     "popup.failedTitle": "కనెక్ట్ చేయలేకపోయాము",
     "popup.failedBody": "మీ AirPods మీ PCకి దగ్గరగా ఉన్నాయని నిర్ధారించుకుని, మళ్ళీ ప్రయత్నించండి.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods కేస్ పాపప్",
     "windows.casePopupDesc": "ఈ PCకి ఇప్పటికే కనెక్ట్ అయిన AirPods కేస్ తెరిచినప్పుడు బ్యాటరీ సమాచారాన్ని చూపండి.",
     "windows.connectOnOpen": "కేస్ తెరిచినప్పుడు కనెక్ట్ చేయండి",
-    "windows.connectOnOpenDesc": "ఈ PC దగ్గర మీ AirPods కేస్ తెరిస్తే, అవి వేరే పరికరానికి కనెక్ట్ అయి ఉన్నా ఇక్కడికి కనెక్ట్ అవుతాయి."
+    "windows.connectOnOpenDesc": "ఈ PC దగ్గర మీ AirPods కేస్ తెరిస్తే, అవి వేరే పరికరానికి కనెక్ట్ అయి ఉన్నా ఇక్కడికి కనెక్ట్ అవుతాయి.",
+    "windows.askConnect": "కనెక్ట్ చేసే ముందు అడగండి",
+    "windows.askConnectDesc": "కేస్ తెరిచినప్పుడు Windows మీ AirPodsను దానంతట అదే కనెక్ట్ చేయవచ్చు. ఇది ఆన్‌లో ఉంటే, మీరు “కనెక్ట్ చేయండి” నొక్కే వరకు wair-pods వాటిని డిస్‌కనెక్ట్ చేస్తుంది."
   }
 }

@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Két AirPodsa van a közelben.",
     "popup.multiSubThree": "Három AirPodsa van a közelben.",
     "popup.multiSubOther": "{count} AirPodsa van a közelben.",
+    "popup.wearRequired": "Tegye be az AirPodsot",
     "popup.connected": "Csatlakoztatva",
     "popup.failedTitle": "Nem sikerült csatlakozni",
     "popup.failedBody": "Vigye az AirPodsot a számítógép közelébe, és próbálja újra.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Az AirPods tokjának felugró ablaka",
     "windows.casePopupDesc": "Akkumulátorinformációk megjelenítése az ehhez a számítógéphez már csatlakoztatott AirPods tokjának felnyitásakor.",
     "windows.connectOnOpen": "Csatlakozás a tok felnyitásakor",
-    "windows.connectOnOpenDesc": "Ha az AirPods tokját e számítógép közelében nyitja fel, ide csatlakozik, még ha egy másik eszközhöz kapcsolódik is."
+    "windows.connectOnOpenDesc": "Ha az AirPods tokját e számítógép közelében nyitja fel, ide csatlakozik, még ha egy másik eszközhöz kapcsolódik is.",
+    "windows.askConnect": "Kérdezzen csatlakozás előtt",
+    "windows.askConnectDesc": "A Windows a tok felnyitásakor magától is csatlakoztathatja az AirPodsot. Ha ez be van kapcsolva, a wair-pods leválasztja, amíg meg nem nyomja ezt: „Csatlakozás”."
   }
 }

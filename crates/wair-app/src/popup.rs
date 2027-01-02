@@ -23,10 +23,16 @@ pub const WINDOW: (f32, f32) = (384.0, 620.0);
 const CARD_W: f32 = 352.0;
 /// The art's width; the batteries' halves line up with it.
 const ART_W: f32 = 300.0;
-const SUCCESS_FOR: Duration = Duration::from_secs(5);
+/// A finished connection or an open case stays on screen this long, or until the pointer leaves it.
 const SHOWN_FOR: Duration = Duration::from_secs(12);
+/// What is left at least once the pointer leaves the card.
+const LEAVE_FOR: Duration = Duration::from_secs(3);
 const CONNECT_TAKES: Duration = Duration::from_millis(2200);
 const BATTERY_TICK: Duration = Duration::from_millis(2500);
+const DOUBLE_CLICK: Duration = Duration::from_millis(600);
+/// How long a live offer shows as the case card first: Windows took 1.2 to 2.2 s to reconnect the
+/// pair it last had in the live tests. Not when the user asked to press Connect.
+const REVEAL_AFTER: Duration = Duration::from_secs(3);
 /// The overlay's handle, so the popup can hide itself and the tray can drive it.
 pub static HANDLE: OnceLock<OverlayHandle<PopupState>> = OnceLock::new();
 /// Opens the main window (set by `main`).
@@ -266,7 +272,12 @@ pub struct PopupState {
     motion: CardMotion,
     quick: bool,
     target: Option<backend::Pair>,
+    /// The pointer is over the card, which then doesn't close on its own.
     hovering: bool,
+    /// The last press of a button that another one replaces in the same place.
+    pressed: Option<Instant>,
+    /// Windows' own link is dropped: the offer is not about another device.
+    ask: bool,
     pending: Option<Instant>,
     spinner_time: f64,
     attached: Option<Device>,
@@ -290,6 +301,10 @@ pub struct PopupState {
     epoch: u32,
     // The first advert can precede the automatic connection worker's first report.
     auto_pending_until: Option<Instant>,
+    /// The offer a case card stands in for, since when, and when its buttons are due.
+    held: Option<View>,
+    offer_since: Option<(Vec<u64>, Instant)>,
+    reveal_at: Option<Instant>,
     connect_at: Option<Instant>,
     close_at: Option<Instant>,
     tick_at: Option<Instant>,
@@ -304,6 +319,8 @@ impl Default for PopupState {
             quick: false,
             target: None,
             hovering: false,
+            pressed: None,
+            ask: false,
             pending: None,
             spinner_time: 0.0,
             attached: None,
@@ -322,6 +339,9 @@ impl Default for PopupState {
             fail_next: false,
             epoch: 0,
             auto_pending_until: None,
+            held: None,
+            offer_since: None,
+            reveal_at: None,
             connect_at: None,
             close_at: None,
             tick_at: None,
@@ -356,8 +376,10 @@ fn apply(s: &mut PopupState, demo: Demo) {
     s.epoch += 1;
     s.active = 0;
     s.auto_pending_until = None;
+    unhold(s);
     s.quick = false;
     s.dragging = false;
+    s.hovering = false;
     s.preview = true;
     s.live = false;
     s.shown.clear();
@@ -435,6 +457,7 @@ pub fn toggle() {
             return;
         }
         s.auto_pending_until = None;
+        unhold(s);
         s.quick = true;
         s.hovering = false;
         s.live = true;
@@ -478,13 +501,15 @@ fn schedule(s: &PopupState, tx: &mut Tx) {
     } else if s.live && matches!(s.view, View::Connected | View::CaseOpen) && s.close_at.is_some() {
         tx.wake_after(Duration::from_millis(250));
     }
-    let close = if s.dragging { Some(Instant::now() + Duration::from_millis(50)) } else { s.close_at };
-    if let Some(next) = [s.connect_at, close, s.tick_at].into_iter().flatten().min() {
+    // A dragged card looks again soon; one under the pointer is woken by the pointer leaving.
+    let close = if s.dragging { Some(Instant::now() + Duration::from_millis(50)) } else { s.close_at.filter(|_| !s.hovering) };
+    if let Some(next) = [s.connect_at, close, s.tick_at, s.reveal_at].into_iter().flatten().min() {
         tx.wake_after(next.saturating_duration_since(Instant::now()));
     }
 }
 
 fn connect(s: &mut PopupState, index: usize, tx: &mut Tx) {
+    s.pressed = Some(Instant::now());
     s.active = index;
     s.view = View::Connecting;
     tx.wake_after(Duration::ZERO);
@@ -518,9 +543,20 @@ fn cancel(s: &mut PopupState) {
     }
 }
 
+/// Whether a press is the second half of a double click: Connect, Cancel and Disconnect take each
+/// other's place, and the second click must not undo the first.
+fn again(s: &mut PopupState) -> bool {
+    let now = Instant::now();
+    if s.pressed.is_some_and(|at| now.saturating_duration_since(at) < DOUBLE_CLICK) { return true; }
+    s.pressed = Some(now);
+    false
+}
+
 fn dismiss(s: &mut PopupState, tx: &mut Tx) {
     s.motion.tray_exit = s.quick;
     s.auto_pending_until = None;
+    unhold(s);
+    s.hovering = false;
     s.quick = false;
     if s.view == View::Connecting { s.view = View::Offer; }
     s.dragging = false;
@@ -538,6 +574,22 @@ fn dismiss(s: &mut PopupState, tx: &mut Tx) {
     s.motion.target(false, tx);
 }
 
+/// Forgets an offer waiting for its buttons.
+fn unhold(s: &mut PopupState) {
+    s.held = None;
+    s.offer_since = None;
+    s.reveal_at = None;
+}
+
+/// The pointer came over the card or left it.
+fn hover(s: &mut PopupState, inside: bool, tx: &mut Tx) {
+    s.hovering = inside;
+    if !inside && let Some(at) = s.close_at {
+        s.close_at = Some(at.max(Instant::now() + LEAVE_FOR));
+    }
+    schedule(s, tx);
+}
+
 pub(crate) fn bat_of(b: Battery) -> Option<Bat> { b.percent.map(|pct| Bat { pct, charging: b.status == BatteryStatus::Charging }) }
 
 pub fn live(snap: &Snapshot) {
@@ -549,9 +601,11 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
     let manual = snap.manual_attachment;
     let mut offers = snap.offers.clone();
     let auto = snap.prefs.connect_on_open;
+    let ask = snap.prefs.ask_before_connect;
     // Windows promotes a nearby offer as soon as the link comes up, even
-    // without a click or a session. Only an actual attachment can show success.
-    if !auto {
+    // without a click or a session. That link is dropped when the user wants to
+    // press Connect: only an actual attachment can show success.
+    if ask {
         offers.retain_mut(|offer| {
             if offer.state == OfferState::Connected {
                 if snap.attached == Some(offer.address) { return false; }
@@ -578,13 +632,13 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
     });
     let controls = snap.live.clone().filter(|_| !snap.limited());
     move |s, tx| {
+        s.ask = ask;
         let old = s.attached.as_ref().map(|d| d.address);
         let current = attached.as_ref().map(|d| d.address);
         // Prefer the last attached pair, falling back to the same first pair as Home.
         let preferred = current.or(old).or_else(|| s.target.as_ref().map(|p| p.address));
         let target = pairs.iter().find(|p| Some(p.address) == preferred).or_else(|| pairs.first());
         if target.map(|p| p.address) != s.target.as_ref().map(|p| p.address) || current.is_some() {
-            s.hovering = false;
             s.pending = None;
         }
         s.target = target.cloned();
@@ -605,12 +659,15 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
             return;
         }
         // Keep the same card when the offer disappears as the session attaches.
-        let success = current != old && (auto || manual);
+        // Windows' own link counts while its offer is on screen; otherwise nobody asked for a card.
+        let offered = !ask && s.live && current.is_some_and(|a| s.shown.contains(&a));
+        let success = current != old && (auto || manual || offered);
         let continuing = current == old && s.live && s.view == View::Connected && s.close_at.is_some();
         if current.is_some() && (success || continuing) {
             if current != old {
                 s.auto_pending_until = None;
-                s.close_at = Some(Instant::now() + SUCCESS_FOR);
+                unhold(s);
+                s.close_at = Some(Instant::now() + SHOWN_FOR);
                 s.connect_at = None;
                 s.tick_at = None;
                 s.live = true;
@@ -675,13 +732,42 @@ fn live_update(snap: &Snapshot) -> impl FnOnce(&mut PopupState, &mut Tx) + Send 
             return;
         };
         let auto_open = auto && matches!(offers.as_slice(), [one] if !one.model.single_battery);
+        let view = if auto || ask { unhold(s); view } else { hold(s, &devices, view, !offers.is_empty()) };
         present_card(s, tx, devices, view, presentation, auto_open);
     }
+}
+
+/// The case card in place of an offer until its buttons are due; a link that comes up first turns
+/// the offer Connected, and the buttons never show.
+fn hold(s: &mut PopupState, devices: &[Device], view: View, offered: bool) -> View {
+    if !matches!(view, View::Offer | View::Several) {
+        // A cancelled or failed connect goes back to its buttons at once.
+        s.held = None;
+        s.reveal_at = None;
+        if !offered { s.offer_since = None; }
+        return view;
+    }
+    let addresses: Vec<u64> = devices.iter().map(|d| d.address).collect();
+    let now = Instant::now();
+    let since = match &s.offer_since {
+        Some((a, at)) if *a == addresses => *at,
+        _ => {
+            s.offer_since = Some((addresses, now));
+            now
+        }
+    };
+    let due = since + REVEAL_AFTER;
+    let held = now < due;
+    s.held = held.then_some(view);
+    s.reveal_at = held.then_some(due);
+    if held { View::Batteries } else { view }
 }
 
 // Leave the visible card intact until the exit animation has finished.
 fn hide_live_card(s: &mut PopupState, tx: &mut Tx) {
     s.auto_pending_until = None;
+    unhold(s);
+    s.hovering = false;
     if s.live && !s.shown.is_empty() {
         s.shown.clear();
         s.close_at = None;
@@ -713,8 +799,11 @@ fn present_card(s: &mut PopupState, tx: &mut Tx, devices: Vec<Device>, view: Vie
     s.connect_at = None;
     s.tick_at = None;
     // A finished connection and a case card close on their own; a Connected offer is then dismissed.
-    if (view == View::Connected && was != View::Connected) || (matches!(view, View::CaseOpen | View::Batteries) && (fresh || was != view)) {
-        s.close_at = Some(now + if view == View::Connected { SUCCESS_FOR } else { SHOWN_FOR });
+    if s.held.is_some() {
+        // Its buttons come next.
+        s.close_at = None;
+    } else if (view == View::Connected && was != View::Connected) || (matches!(view, View::CaseOpen | View::Batteries) && (fresh || was != view)) {
+        s.close_at = Some(now + SHOWN_FOR);
     } else if !matches!(view, View::Connected | View::CaseOpen | View::Batteries) {
         s.close_at = None;
     }
@@ -748,6 +837,16 @@ pub fn poll(s: &mut PopupState, clock: f64, tx: &mut Tx) -> bool {
         s.view = View::Offer;
         changed = true;
     }
+    if s.reveal_at.is_some_and(|t| now >= t) {
+        // Nothing connected the pair in time: the offer's buttons show.
+        s.reveal_at = None;
+        if let Some(view) = s.held.take() {
+            s.view = view;
+            s.close_at = None;
+            tx.animated();
+            changed = true;
+        }
+    }
     if s.pending.is_some_and(|until| now >= until) {
         s.pending = None;
         changed = true;
@@ -780,7 +879,7 @@ pub fn poll(s: &mut PopupState, clock: f64, tx: &mut Tx) -> bool {
             s.view = View::Failed;
         } else {
             s.view = View::Connected;
-            s.close_at = Some(now + SUCCESS_FOR);
+            s.close_at = Some(now + SHOWN_FOR);
         }
         tx.animated();
         changed = true;
@@ -797,7 +896,7 @@ pub fn poll(s: &mut PopupState, clock: f64, tx: &mut Tx) -> bool {
         s.tick_at = Some(now + BATTERY_TICK);
         changed = true;
     }
-    if s.close_at.is_some_and(|t| now >= t) && !s.dragging {
+    if s.close_at.is_some_and(|t| now >= t) && !s.dragging && !s.hovering {
         dismiss(s, tx);
     }
     schedule(s, tx);
@@ -835,6 +934,7 @@ pub fn view(s: &PopupState, cx: &mut Cx<PopupState>) -> El {
         .box_shadow(Shadow::core_animation(0.0, 1.0, 3.0, ui::INK.alpha(0.12)))
         .box_shadow(Shadow::core_animation(0.0, 4.0 * pose.alpha, 5.0 + 5.0 * pose.alpha, p.shadow))
         .hit()
+        .on_hover_change(hover)
         .role("dialog").label(match s.view {
             View::Several => t("popup.multiTitle"),
             _ => s.devices.get(s.active).map_or(String::new(), |d| d.name.clone()),
@@ -940,78 +1040,107 @@ fn show_controls(s: &PopupState, address: u64) -> bool {
         && (!s.live || s.attached.as_ref().is_some_and(|pair| pair.address == address))
 }
 
-fn device(s: &PopupState, p: &Pal) -> El {
-    let Some(d) = s.devices.get(s.active) else {
-        let pair = s.target.as_ref();
-        let busy = retry_busy(s);
-        let ready = pair.is_some() && !busy;
-        let title = t(if busy { "popup.connecting" } else if ready && s.hovering { "popup.connect" } else { "status.notConnected" });
-        let mut button = row().key("reconnect").w(160.0).h(38.0).radius(19.0).center().gap(8.0)
-            .fill(if ready && s.hovering { ui::blue().alpha(0.15) } else { p.subtle })
-            .role("button").label(if busy { t("popup.cancel") } else if ready { t("popup.connect") } else { title.clone() })
-            .disabled(pair.is_none())
-            .on_hover_change(|s: &mut PopupState, inside, _| s.hovering = inside);
-        if busy {
-            button = button.hover(ui::blue().alpha(0.15)).on_press(cancel)
-                .child(ui::connection_spinner(ui::blue(), s.spinner_time));
-        } else if let Some(pair) = pair {
-            let address = pair.address;
-            button = button.on_press(move |s: &mut PopupState, tx: &mut Tx| {
-                if !s.live || !s.quick || s.attached.is_some() || retry_busy(s)
-                    || s.target.as_ref().map(|p| p.address) != Some(address) { return; }
-                // Bridge the delay before the backend reports Connecting.
-                s.pending = Some(Instant::now() + Duration::from_secs(1));
-                crate::command(|core| core.connect(address));
-                tx.wake_after(Duration::ZERO);
-            });
-        }
-        let tint = if busy || (ready && s.hovering) { ui::blue() } else { p.label2 };
-        return col().key("offline").w_full().items_center().gap(10.0).pt(10.0)
-            .child(label(pair.map_or("AirPods", |p| p.name.as_str()), 21.0, 700.0, p.ink).w(284.0).wrap().align(Align::Center))
-            .child(animation(s, pair.map_or("pro", |p| art_of(p.model.art))))
-            .child(button.child(label(&title, 15.0, 550.0, tint)));
-    };
-    let mut head = col().key("head").w_full().gap(3.0).px(6.0).items_center()
-        .child(text(d.name.clone()).font(TextStyle::new(24.0, 760.0)).color(p.ink.alpha(0.96)).align(Align::Center).wrap());
-    if s.quick || s.motion.tray_exit {
-        let address = d.address;
-        head = head.child(row().key("disconnect").h(30.0).px(16.0).radius(15.0).center()
-            .fill(ui::green().alpha(0.14)).hover(ui::green().alpha(0.22))
-            .role("button").label(t("home.disconnect"))
-            .on_press(move |s: &mut PopupState, tx: &mut Tx| {
-                if s.live && s.attached.as_ref().is_some_and(|d| d.address == address) {
-                    crate::command(|c| c.disconnect(address));
-                }
-                dismiss(s, tx);
-            })
-            .child(label(&t("status.connected"), 13.0, 650.0, ui::green())));
-    } else if show_controls(s, d.address) {
-        let key = if s.view == View::Connected { "popup.connected" } else { "popup.caseOpen" };
-        head = head.child(label(&t(key), 13.0, 550.0, p.label2));
+/// A line that only tells the state; what to do about it is always a button of its own.
+fn status(dot: Option<rune::Color>, words: &str, p: &Pal) -> El {
+    let mut line = row().key("status").gap(6.0).center_y();
+    if let Some(c) = dot {
+        line = line.child(el().size(7.0, 7.0).radius(3.5).fill(c));
     }
+    line.child(label(words, 13.0, 550.0, p.label2).max_w(ART_W - 16.0).wrap().align(Align::Center))
+}
+
+fn connected(p: &Pal) -> El { status(Some(ui::green()), &t("status.connected"), p) }
+
+/// Connecting: the spinner where Connect was, and Cancel under it. The arc is drawn from the
+/// clock, which also turns where the overlay skips transform animations.
+fn connecting(s: &PopupState, p: &Pal) -> El {
+    let title = t("popup.connecting");
+    col().key("actions").w_full().gap(8.0).pt(4.0)
+        .child(row().key("connect").w_full().h(44.0).radius(22.0).continuous_corners().center().gap(8.0)
+            .fill(ui::blue().alpha(0.75)).role("button").label(title.clone()).disabled(true)
+            .child(ui::connection_spinner(rune::Color::WHITE, s.spinner_time))
+            .child(label(&title, 15.0, 640.0, rune::Color::WHITE)))
+        .child(ui::subtle("cancel", &t("popup.cancel"), p).on_press(|s: &mut PopupState| if !again(s) { cancel(s) }))
+}
+
+fn disconnect_button(address: u64, p: &Pal) -> El {
+    ui::subtle("disconnect", &t("home.disconnect"), p).on_press(move |s: &mut PopupState| {
+        // The panel stays, to show the result and offer Connect again.
+        let linked = s.attached.as_ref().is_some_and(|d| d.address == address)
+            || s.target.as_ref().is_some_and(|d| d.address == address && d.conn == backend::Conn::Connected);
+        if s.live && linked && !again(s) {
+            crate::command(|c| c.disconnect(address));
+        }
+    })
+}
+
+/// The tray panel without a session: the pair it would connect.
+fn offline(s: &PopupState, p: &Pal) -> El {
+    let pair = s.target.as_ref();
+    let linked = pair.is_some_and(|d| d.conn == backend::Conn::Connected);
+    let busy = retry_busy(s);
+    let line = if linked { connected(p) } else { status(None, &t("status.notConnected"), p) };
+    let c = col().key("offline").w_full().items_center().gap(12.0)
+        .child(col().key("head").w_full().gap(3.0).px(6.0).items_center()
+            .child(text(pair.map_or("AirPods", |d| d.name.as_str()).to_string())
+                .font(TextStyle::new(24.0, 760.0)).color(p.ink.alpha(0.96)).align(Align::Center).wrap())
+            .child(line))
+        .child(animation(s, pair.map_or("pro", |d| art_of(d.model.art))));
+    let Some(pair) = pair else { return c };
+    let address = pair.address;
+    if linked {
+        // An adapter AAP cannot use: Windows' link alone is the connection.
+        return c.child(disconnect_button(address, p));
+    }
+    if busy {
+        return c.child(connecting(s, p));
+    }
+    c.child(col().key("actions").w_full().pt(4.0)
+        .child(ui::primary("connect", &t("popup.connect"), false).on_press(move |s: &mut PopupState, tx: &mut Tx| {
+            if !s.live || !s.quick || s.attached.is_some() || retry_busy(s)
+                || s.target.as_ref().map(|d| d.address) != Some(address) || again(s) { return; }
+            // Bridge the delay before the backend reports Connecting.
+            s.pending = Some(Instant::now() + Duration::from_secs(1));
+            crate::command(|core| core.connect(address));
+            tx.wake_after(Duration::ZERO);
+        })))
+}
+
+fn device(s: &PopupState, p: &Pal) -> El {
+    let Some(d) = s.devices.get(s.active) else { return offline(s, p) };
+    let quick = s.quick || s.motion.tray_exit;
+    let line = match s.view {
+        View::Connected => Some(connected(p)),
+        View::CaseOpen if show_controls(s, d.address) => Some(status(None, &t("popup.caseOpen"), p)),
+        View::Offer | View::Connecting => {
+            Some(status(None, &t(if s.ask { "status.notConnected" } else { "status.elsewhere" }), p))
+        }
+        _ => None,
+    };
     let mut c = col().key("device").w_full().gap(12.0).items_center()
-        .child(head)
+        .child(col().key("head").w_full().gap(3.0).px(6.0).items_center()
+            .child(text(d.name.clone()).font(TextStyle::new(24.0, 760.0)).color(p.ink.alpha(0.96)).align(Align::Center).wrap())
+            .children(line))
         .child(animation(s, d.art));
     if s.preview {
         c = c.child(preview_note(p));
     }
     c = c.child(batteries(d, p));
     match s.view {
-        _ if show_controls(s, d.address) => c = c.child(controls(s, d, p)),
+        _ if show_controls(s, d.address) => {
+            c = c.child(controls(s, d, p));
+            if quick {
+                c = c.child(disconnect_button(d.address, p));
+            }
+        }
         View::Offer => {
             let index = s.active;
-            c = c.child(col().key("actions").w_full().pt(4.0)
+            c = c.child(col().key("actions").w_full().gap(8.0).pt(4.0)
                 .child(ui::primary("connect", &t("popup.connect"), false)
-                    .on_press(move |s: &mut PopupState, tx: &mut Tx| connect(s, index, tx))));
+                    .on_press(move |s: &mut PopupState, tx: &mut Tx| connect(s, index, tx)))
+                .child(ui::subtle("not-now", &t("popup.notNow"), p).on_press(dismiss)));
         }
-        View::Connecting => {
-            c = c.child(col().key("actions").w_full().pt(4.0)
-                .child(row().key("connect").w_full().h(44.0).radius(22.0).continuous_corners().center().gap(8.0)
-                    .fill(ui::blue().alpha(0.75)).hover_brightness(1.08)
-                    .role("button").label(t("popup.cancel")).on_press(cancel)
-                    .child(ui::connection_spinner(rune::Color::WHITE, s.spinner_time))
-                    .child(label(&t("popup.connecting"), 15.0, 640.0, rune::Color::WHITE))));
-        }
+        View::Connecting => c = c.child(connecting(s, p)),
         _ => {}
     }
     c
@@ -1085,9 +1214,9 @@ fn controls(s: &PopupState, d: &Device, p: &Pal) -> El {
         button.child(el().size(42.0, 42.0).radius(21.0).center()
                 .fill(if on { ui::blue().alpha(0.16) } else { p.subtle })
                 .hover(tint.alpha(0.21)).child(icon(crate::mode_icon(mode), 20.0).color(tint)))
-            .child(label(&title, 11.5, 560.0, tint).w(width - 3.0).wrap().align(Align::Center))
+            .child(label(&title, 11.5, 560.0, tint).w(width - 3.0).wrap_anywhere().align(Align::Center))
     });
-    let modes = row().key("listening").w_full().center().children(buttons);
+    let modes = row().key("listening").w_full().justify_center().items_start().children(buttons);
     if locked {
         c = c.child(col().key("wear-lock").w_full()
             .child(modes.opacity(0.28))
@@ -1163,22 +1292,22 @@ fn still(s: &mut PopupState, demo: Demo) {
     s.preview = false;
 }
 
-fn offline_scene(s: &mut PopupState, hovering: bool) {
+fn offline_scene(s: &mut PopupState, conn: backend::Conn) {
     still(s, Demo::Nearby);
     s.devices.clear();
     s.target = crate::demo_state().snap.pairs.into_iter().next().map(|mut p| {
-        p.conn = backend::Conn::NotConnected;
+        p.conn = conn;
         p
     });
-    s.hovering = hovering;
 }
 
 pub const SCENES: &[Scene] = &[
     ("case-open", |s| still(s, Demo::CaseOpen)),
     ("nearby", |s| still(s, Demo::Nearby)),
     ("connecting", |s| { still(s, Demo::Nearby); s.view = View::Connecting; }),
-    ("offline", |s| offline_scene(s, false)),
-    ("reconnect", |s| offline_scene(s, true)),
+    ("offline", |s| offline_scene(s, backend::Conn::NotConnected)),
+    ("reconnect", |s| offline_scene(s, backend::Conn::Connecting)),
+    ("linked", |s| offline_scene(s, backend::Conn::Connected)),
     ("nearby-exit", |s| {
         still(s, Demo::Nearby);
         s.motion = CardMotion { from: Pose::OPEN, pose: Pose::OPEN, moving: true, ..Default::default() };
@@ -1208,6 +1337,7 @@ mod tests {
     #[test]
     fn manual_lid_cycle_never_promotes_a_windows_link_to_success() {
         let mut snap = crate::demo_state().snap;
+        snap.prefs.ask_before_connect = true;
         let pair = &snap.pairs[0];
         let address = pair.address;
         snap.offers.push(wair_core::nearby::NearbyOffer {
@@ -1254,6 +1384,92 @@ mod tests {
                 assert!(show_controls(&s, snap.attached.unwrap()));
             }
         }
+    }
+
+    fn offer_snapshot(state: OfferState) -> Snapshot {
+        let mut snap = crate::demo_state().snap;
+        snap.attached = None;
+        snap.live = None;
+        let pair = &snap.pairs[0];
+        snap.offers = vec![wair_core::nearby::NearbyOffer {
+            address: pair.address, name: pair.name.clone(), model: pair.model,
+            batteries: Default::default(), state,
+        }];
+        snap
+    }
+
+    #[test]
+    fn windows_own_link_is_a_success_and_connect_never_shows() {
+        let (mut s, mut tx) = (PopupState::default(), Tx::default());
+        let mut snap = offer_snapshot(OfferState::Offer);
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!((s.view, s.held), (View::Batteries, Some(View::Offer)));
+        assert!(s.close_at.is_none());
+        snap.offers[0].state = OfferState::Connected;
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!((s.view, s.held, s.reveal_at), (View::Connected, None, None));
+        // The session attaches and the offer goes: the same card stays, with its controls.
+        let epoch = s.epoch;
+        snap.attached = Some(snap.offers[0].address);
+        snap.offers.clear();
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!((s.view, s.epoch), (View::Connected, epoch));
+        assert!(s.motion.opening && s.close_at.is_some());
+        assert!(show_controls(&s, snap.attached.unwrap()));
+    }
+
+    #[test]
+    fn an_offer_shows_its_buttons_when_windows_connects_nothing() {
+        let (mut s, mut tx) = (PopupState::default(), Tx::default());
+        let snap = offer_snapshot(OfferState::Offer);
+        live_update(&snap)(&mut s, &mut tx);
+        let due = s.reveal_at.unwrap();
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!(s.reveal_at, Some(due));
+        s.reveal_at = Some(Instant::now());
+        poll(&mut s, 0.0, &mut tx);
+        assert_eq!((s.view, s.held), (View::Offer, None));
+        // Later snapshots keep them.
+        s.offer_since = s.offer_since.take().map(|(a, at)| (a, at.checked_sub(REVEAL_AFTER).unwrap()));
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!(s.view, View::Offer);
+        // Not now hides it.
+        dismiss(&mut s, &mut tx);
+        assert!(!s.motion.opening && s.shown.is_empty());
+    }
+
+    #[test]
+    fn asking_shows_connect_at_once() {
+        let (mut s, mut tx) = (PopupState::default(), Tx::default());
+        let mut snap = offer_snapshot(OfferState::Connected);
+        snap.prefs.ask_before_connect = true;
+        live_update(&snap)(&mut s, &mut tx);
+        assert_eq!((s.view, s.held), (View::Offer, None));
+        assert!(s.ask);
+    }
+
+    #[test]
+    fn the_pointer_over_a_card_holds_it_open() {
+        let (mut s, mut tx) = (PopupState::default(), Tx::default());
+        start(&mut s, Demo::CaseOpen, &mut tx);
+        hover(&mut s, true, &mut tx);
+        s.close_at = Some(Instant::now());
+        poll(&mut s, 0.0, &mut tx);
+        assert!(s.close_at.is_some() && s.motion.opening);
+        hover(&mut s, false, &mut tx);
+        assert!(s.close_at.unwrap() > Instant::now() + Duration::from_secs(2));
+        s.close_at = Some(Instant::now());
+        poll(&mut s, 0.0, &mut tx);
+        assert!(s.close_at.is_none() && !s.motion.opening);
+    }
+
+    #[test]
+    fn a_double_click_does_not_press_the_next_button() {
+        let mut s = PopupState::default();
+        assert!(!again(&mut s));
+        assert!(again(&mut s));
+        s.pressed = Instant::now().checked_sub(DOUBLE_CLICK);
+        assert!(!again(&mut s));
     }
 
     #[test]
@@ -1305,8 +1521,7 @@ mod tests {
 
     #[test]
     fn controls_require_the_displayed_pair_to_be_attached() {
-        let mut s = PopupState::default();
-        s.live = true;
+        let mut s = PopupState { live: true, ..Default::default() };
         for view in [View::Connected, View::CaseOpen] {
             s.view = view;
             s.attached = None;
@@ -1339,6 +1554,7 @@ mod tests {
         let mut s = PopupState::default();
         let mut tx = Tx::default();
         let mut snap = crate::demo_state().snap;
+        snap.prefs.ask_before_connect = true;
         snap.attached = None;
         snap.live = None;
         let pair = &snap.pairs[0];
@@ -1542,7 +1758,7 @@ mod tests {
     }
 
     #[test]
-    fn success_reuses_offer_and_waits_five_seconds() {
+    fn success_reuses_offer_and_closes_on_its_own() {
         let mut s = PopupState::default();
         let mut tx = Tx::default();
         start(&mut s, Demo::Nearby, &mut tx);
@@ -1554,8 +1770,8 @@ mod tests {
         assert_eq!(s.view, View::Connected);
         assert_eq!(s.epoch, epoch);
         let deadline = s.close_at.unwrap();
-        assert!(deadline >= before + Duration::from_secs(5));
-        assert!(deadline <= Instant::now() + Duration::from_secs(5));
+        assert!(deadline >= before + SHOWN_FOR);
+        assert!(deadline <= Instant::now() + SHOWN_FOR);
         s.close_at = Some(Instant::now());
         s.dragging = true;
         poll(&mut s, 0.0, &mut tx);

@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "U blizini su dva para vaših slušalica AirPods.",
     "popup.multiSubThree": "U blizini su tri para vaših slušalica AirPods.",
     "popup.multiSubOther": "Parova vaših slušalica AirPods u blizini: {count}.",
+    "popup.wearRequired": "Stavite slušalice AirPods",
     "popup.connected": "Povezano",
     "popup.failedTitle": "Povezivanje nije uspjelo",
     "popup.failedBody": "Provjerite jesu li slušalice AirPods blizu računala i pokušajte ponovno.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Skočni prozor kutijice za AirPods",
     "windows.casePopupDesc": "Prikaži podatke o bateriji kada otvorite kutijicu slušalica AirPods koje su već povezane s ovim računalom.",
     "windows.connectOnOpen": "Poveži kad se kutijica otvori",
-    "windows.connectOnOpenDesc": "Kad otvorite kutijicu slušalica AirPods blizu ovog računala, povezat će se ovdje, čak i ako su povezane s drugim uređajem."
+    "windows.connectOnOpenDesc": "Kad otvorite kutijicu slušalica AirPods blizu ovog računala, povezat će se ovdje, čak i ako su povezane s drugim uređajem.",
+    "windows.askConnect": "Pitaj prije povezivanja",
+    "windows.askConnectDesc": "Windows može sam povezati slušalice AirPods kad se kutijica otvori. Kad je ovo uključeno, wair-pods prekida vezu dok ne pritisnete „Poveži”."
   }
 }

@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "உங்களுடைய இரண்டு AirPods அருகில் உள்ளன.",
     "popup.multiSubThree": "உங்களுடைய மூன்று AirPods அருகில் உள்ளன.",
     "popup.multiSubOther": "உங்களுடைய {count} AirPods அருகில் உள்ளன.",
+    "popup.wearRequired": "உங்கள் AirPods அணியவும்",
     "popup.connected": "இணைக்கப்பட்டது",
     "popup.failedTitle": "இணைக்க முடியவில்லை",
     "popup.failedBody": "உங்கள் AirPods உங்கள் PCக்கு அருகில் இருப்பதை உறுதிசெய்து, மீண்டும் முயலவும்.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods கேஸ் பாப்அப்",
     "windows.casePopupDesc": "இந்த PCயுடன் ஏற்கெனவே இணைக்கப்பட்ட AirPodsஇன் கேஸைத் திறக்கும்போது பேட்டரி தகவலைக் காட்டு.",
     "windows.connectOnOpen": "கேஸைத் திறக்கும்போது இணை",
-    "windows.connectOnOpenDesc": "இந்த PCக்கு அருகில் உங்கள் AirPods கேஸைத் திறந்தால், அவை வேறொரு சாதனத்துடன் இணைக்கப்பட்டிருந்தாலும் இங்கே இணையும்."
+    "windows.connectOnOpenDesc": "இந்த PCக்கு அருகில் உங்கள் AirPods கேஸைத் திறந்தால், அவை வேறொரு சாதனத்துடன் இணைக்கப்பட்டிருந்தாலும் இங்கே இணையும்.",
+    "windows.askConnect": "இணைக்கும் முன் கேள்",
+    "windows.askConnectDesc": "கேஸைத் திறக்கும்போது Windows தானாகவே உங்கள் AirPods ஐ இணைக்கலாம். இது இயக்கத்தில் இருந்தால், நீங்கள் “இணை” அழுத்தும் வரை wair-pods அவற்றைத் துண்டிக்கும்."
   }
 }

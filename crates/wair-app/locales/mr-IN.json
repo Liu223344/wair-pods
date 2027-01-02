@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "तुमचे दोन AirPods जवळपास आहेत.",
     "popup.multiSubThree": "तुमचे तीन AirPods जवळपास आहेत.",
     "popup.multiSubOther": "तुमचे {count} AirPods जवळपास आहेत.",
+    "popup.wearRequired": "तुमचे AirPods घाला",
     "popup.connected": "कनेक्ट केले",
     "popup.failedTitle": "कनेक्ट करता आले नाही",
     "popup.failedBody": "तुमचे AirPods तुमच्या पीसीजवळ असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods केस पॉपअप",
     "windows.casePopupDesc": "या पीसीशी आधीच कनेक्ट केलेल्या AirPods ची केस उघडल्यावर बॅटरीची माहिती दाखवा.",
     "windows.connectOnOpen": "केस उघडल्यावर कनेक्ट करा",
-    "windows.connectOnOpenDesc": "या पीसीजवळ तुमच्या AirPods ची केस उघडल्यास ते इथे कनेक्ट होतात, ते दुसऱ्या डिव्हाइसशी कनेक्ट असले तरीही."
+    "windows.connectOnOpenDesc": "या पीसीजवळ तुमच्या AirPods ची केस उघडल्यास ते इथे कनेक्ट होतात, ते दुसऱ्या डिव्हाइसशी कनेक्ट असले तरीही.",
+    "windows.askConnect": "कनेक्ट करण्यापूर्वी विचारा",
+    "windows.askConnectDesc": "केस उघडल्यावर Windows तुमचे AirPods आपोआप कनेक्ट करू शकते. हे चालू असताना, तुम्ही “कनेक्ट करा” दाबेपर्यंत wair-pods ते डिस्कनेक्ट ठेवते."
   }
 }

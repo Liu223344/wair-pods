@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Nablízku sú dva páry vašich AirPods.",
     "popup.multiSubThree": "Nablízku sú tri páry vašich AirPods.",
     "popup.multiSubOther": "Počet vašich AirPods nablízku: {count}.",
+    "popup.wearRequired": "Nasaďte si AirPods",
     "popup.connected": "Pripojené",
     "popup.failedTitle": "Nepodarilo sa pripojiť",
     "popup.failedBody": "Skontrolujte, či sú AirPods v blízkosti počítača, a skúste to znova.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Vyskakovacie okno puzdra AirPods",
     "windows.casePopupDesc": "Zobrazí informácie o batérii pri otvorení puzdra slúchadiel AirPods, ktoré sú už pripojené k tomuto počítaču.",
     "windows.connectOnOpen": "Pripojiť pri otvorení puzdra",
-    "windows.connectOnOpenDesc": "Keď otvoríte puzdro slúchadiel AirPods v blízkosti tohto počítača, pripoja sa sem, aj keď sú pripojené k inému zariadeniu."
+    "windows.connectOnOpenDesc": "Keď otvoríte puzdro slúchadiel AirPods v blízkosti tohto počítača, pripoja sa sem, aj keď sú pripojené k inému zariadeniu.",
+    "windows.askConnect": "Opýtať sa pred pripojením",
+    "windows.askConnectDesc": "Windows môže slúchadlá AirPods po otvorení puzdra pripojiť sám. Ak je táto voľba zapnutá, wair-pods ich odpojí, kým nestlačíte „Pripojiť“."
   }
 }

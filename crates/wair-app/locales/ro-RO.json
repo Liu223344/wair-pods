@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Aveți două perechi AirPods în apropiere.",
     "popup.multiSubThree": "Aveți trei perechi AirPods în apropiere.",
     "popup.multiSubOther": "Aveți {count} perechi AirPods în apropiere.",
+    "popup.wearRequired": "Puneți-vă căștile AirPods",
     "popup.connected": "Conectat",
     "popup.failedTitle": "Nu s-a putut conecta",
     "popup.failedBody": "Asigurați-vă că AirPods se află aproape de PC și încercați din nou.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Fereastra pop-up a casetei AirPods",
     "windows.casePopupDesc": "Afișează informații despre baterie când deschideți caseta căștilor AirPods deja conectate la acest PC.",
     "windows.connectOnOpen": "Conectare la deschiderea casetei",
-    "windows.connectOnOpenDesc": "Dacă deschideți caseta căștilor AirPods lângă acest PC, acestea se conectează aici, chiar dacă sunt conectate la alt dispozitiv."
+    "windows.connectOnOpenDesc": "Dacă deschideți caseta căștilor AirPods lângă acest PC, acestea se conectează aici, chiar dacă sunt conectate la alt dispozitiv.",
+    "windows.askConnect": "Întreabă înainte de conectare",
+    "windows.askConnectDesc": "Windows poate conecta singur căștile AirPods la deschiderea casetei. Cu această opțiune, wair-pods le deconectează până când apăsați „Conectați”."
   }
 }

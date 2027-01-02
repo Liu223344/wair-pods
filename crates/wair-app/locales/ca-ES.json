@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Hi ha dos dels teus AirPods a prop.",
     "popup.multiSubThree": "Hi ha tres dels teus AirPods a prop.",
     "popup.multiSubOther": "Hi ha {count} dels teus AirPods a prop.",
+    "popup.wearRequired": "Posa't els AirPods",
     "popup.connected": "Connectat",
     "popup.failedTitle": "No s'ha pogut connectar",
     "popup.failedBody": "Comprova que els AirPods siguin a prop del PC i torna-ho a provar.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Finestra emergent de l’estoig dels AirPods",
     "windows.casePopupDesc": "Mostra informació de la bateria quan obres l’estoig d’uns AirPods que ja estan connectats a aquest PC.",
     "windows.connectOnOpen": "Connecta en obrir l'estoig",
-    "windows.connectOnOpenDesc": "Si obres l'estoig dels AirPods a prop d'aquest PC, es connecten aquí, encara que estiguin connectats a un altre dispositiu."
+    "windows.connectOnOpenDesc": "Si obres l'estoig dels AirPods a prop d'aquest PC, es connecten aquí, encara que estiguin connectats a un altre dispositiu.",
+    "windows.askConnect": "Demana-ho abans de connectar",
+    "windows.askConnectDesc": "El Windows pot connectar els AirPods tot sol en obrir l'estoig. Amb aquesta opció, wair-pods els desconnecta fins que premis “Connecta”."
   }
 }

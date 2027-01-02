@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Dois dos seus AirPods estão por perto.",
     "popup.multiSubThree": "Três dos seus AirPods estão por perto.",
     "popup.multiSubOther": "{count} dos seus AirPods estão por perto.",
+    "popup.wearRequired": "Coloque os AirPods",
     "popup.connected": "Conectado",
     "popup.failedTitle": "Não foi possível conectar",
     "popup.failedBody": "Verifique se os AirPods estão perto do PC e tente novamente.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Janela do estojo dos AirPods",
     "windows.casePopupDesc": "Mostra informações da bateria ao abrir o estojo de AirPods já conectados a este PC.",
     "windows.connectOnOpen": "Conectar ao abrir o estojo",
-    "windows.connectOnOpenDesc": "Abrir o estojo dos seus AirPods perto deste PC os conecta aqui, mesmo quando estão conectados a outro dispositivo."
+    "windows.connectOnOpenDesc": "Abrir o estojo dos seus AirPods perto deste PC os conecta aqui, mesmo quando estão conectados a outro dispositivo.",
+    "windows.askConnect": "Perguntar antes de conectar",
+    "windows.askConnectDesc": "O Windows pode conectar seus AirPods sozinho quando o estojo é aberto. Com esta opção, o wair-pods os desconecta até você pressionar “Conectar”."
   }
 }

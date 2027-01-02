@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "আপনার দুটি AirPods কাছাকাছি আছে।",
     "popup.multiSubThree": "আপনার তিনটি AirPods কাছাকাছি আছে।",
     "popup.multiSubOther": "আপনার {count}টি AirPods কাছাকাছি আছে।",
+    "popup.wearRequired": "আপনার AirPods পরুন",
     "popup.connected": "সংযুক্ত",
     "popup.failedTitle": "সংযোগ করা যায়নি",
     "popup.failedBody": "আপনার AirPods পিসির কাছাকাছি আছে কি না দেখে নিয়ে আবার চেষ্টা করুন।",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods কেস পপআপ",
     "windows.casePopupDesc": "এই পিসির সঙ্গে আগে থেকেই সংযুক্ত AirPods-এর কেস খুললে ব্যাটারির তথ্য দেখান।",
     "windows.connectOnOpen": "কেস খুললেই সংযোগ করুন",
-    "windows.connectOnOpenDesc": "এই পিসির কাছে AirPods-এর কেস খুললে সেগুলো এখানে সংযুক্ত হয়, অন্য ডিভাইসে সংযুক্ত থাকলেও।"
+    "windows.connectOnOpenDesc": "এই পিসির কাছে AirPods-এর কেস খুললে সেগুলো এখানে সংযুক্ত হয়, অন্য ডিভাইসে সংযুক্ত থাকলেও।",
+    "windows.askConnect": "সংযোগ করার আগে জিজ্ঞাসা করুন",
+    "windows.askConnectDesc": "কেস খুললে Windows নিজে থেকেই AirPods সংযুক্ত করতে পারে। এটি চালু থাকলে, আপনি “সংযোগ করুন” না চাপা পর্যন্ত wair-pods সেগুলোর সংযোগ বিচ্ছিন্ন রাখে।"
   }
 }

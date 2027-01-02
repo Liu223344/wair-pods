@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Deux de vos AirPods sont à proximité.",
     "popup.multiSubThree": "Trois de vos AirPods sont à proximité.",
     "popup.multiSubOther": "{count} de vos AirPods sont à proximité.",
+    "popup.wearRequired": "Mettez vos AirPods",
     "popup.connected": "Connectés",
     "popup.failedTitle": "Connexion impossible",
     "popup.failedBody": "Vérifiez que vos AirPods sont près de votre PC, puis réessayez.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Fenêtre du boîtier des AirPods",
     "windows.casePopupDesc": "Affiche les informations sur la batterie lorsque vous ouvrez le boîtier d’AirPods déjà connectés à ce PC.",
     "windows.connectOnOpen": "Connecter à l’ouverture du boîtier",
-    "windows.connectOnOpenDesc": "Ouvrir le boîtier de vos AirPods près de ce PC les connecte ici, même s’ils sont connectés à un autre appareil."
+    "windows.connectOnOpenDesc": "Ouvrir le boîtier de vos AirPods près de ce PC les connecte ici, même s’ils sont connectés à un autre appareil.",
+    "windows.askConnect": "Demander avant de connecter",
+    "windows.askConnectDesc": "Windows peut connecter vos AirPods de lui-même à l’ouverture du boîtier. Avec cette option, wair-pods les déconnecte jusqu’à ce que vous cliquiez sur « Connecter »."
   }
 }

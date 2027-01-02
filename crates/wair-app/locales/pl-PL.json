@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "W pobliżu są dwie pary Twoich AirPods.",
     "popup.multiSubThree": "W pobliżu są trzy pary Twoich AirPods.",
     "popup.multiSubOther": "Twoje AirPods w pobliżu: {count}.",
+    "popup.wearRequired": "Załóż AirPods",
     "popup.connected": "Połączono",
     "popup.failedTitle": "Nie udało się połączyć",
     "popup.failedBody": "Upewnij się, że AirPods są blisko komputera, i spróbuj ponownie.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Okno podręczne etui AirPods",
     "windows.casePopupDesc": "Pokazuj informacje o baterii po otwarciu etui słuchawek AirPods, które są już połączone z tym komputerem.",
     "windows.connectOnOpen": "Łącz po otwarciu etui",
-    "windows.connectOnOpenDesc": "Otwarcie etui słuchawek AirPods w pobliżu tego komputera połączy je z nim, nawet gdy są połączone z innym urządzeniem."
+    "windows.connectOnOpenDesc": "Otwarcie etui słuchawek AirPods w pobliżu tego komputera połączy je z nim, nawet gdy są połączone z innym urządzeniem.",
+    "windows.askConnect": "Pytaj przed połączeniem",
+    "windows.askConnectDesc": "Windows może sam połączyć słuchawki AirPods po otwarciu etui. Gdy ta opcja jest włączona, wair-pods rozłącza je, dopóki nie naciśniesz „Połącz”."
   }
 }

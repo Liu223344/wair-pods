@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "שני זוגות AirPods שלך נמצאים בקרבת מקום.",
     "popup.multiSubThree": "שלושה זוגות AirPods שלך נמצאים בקרבת מקום.",
     "popup.multiSubOther": "{count} זוגות AirPods שלך נמצאים בקרבת מקום.",
+    "popup.wearRequired": "יש להרכיב את ה-AirPods",
     "popup.connected": "מחובר",
     "popup.failedTitle": "לא ניתן להתחבר",
     "popup.failedBody": "יש לוודא שה-AirPods קרובות למחשב ולנסות שוב.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "חלונית קופצת למארז AirPods",
     "windows.casePopupDesc": "הצגת מידע על הסוללה בעת פתיחת המארז של AirPods שכבר מחוברות למחשב זה.",
     "windows.connectOnOpen": "חיבור בעת פתיחת המארז",
-    "windows.connectOnOpenDesc": "פתיחת המארז של ה-AirPods ליד מחשב זה מחברת אותן לכאן, גם כשהן מחוברות להתקן אחר."
+    "windows.connectOnOpenDesc": "פתיחת המארז של ה-AirPods ליד מחשב זה מחברת אותן לכאן, גם כשהן מחוברות להתקן אחר.",
+    "windows.askConnect": "לשאול לפני חיבור",
+    "windows.askConnectDesc": "Windows יכולה לחבר את ה-AirPods מעצמה כשהמארז נפתח. כשהאפשרות פעילה, wair-pods מנתקת אותן עד ללחיצה על “חיבור”."
   }
 }

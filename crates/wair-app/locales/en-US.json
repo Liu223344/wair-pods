@@ -349,7 +349,7 @@
     "toast.action.reconnect": "Reconnect",
     "toast.action.tryAgain": "Try again",
     "toast.action.openSettings": "Open settings",
-    "tray.open": "Settings",
+    "tray.open": "Open wair-pods",
     "tray.startup": "Start with Windows",
     "tray.quit": "Quit wair-pods",
     "popup.connect": "Connect",
@@ -378,6 +378,8 @@
     "windows.casePopupDesc": "Show battery information when you open the case of AirPods already connected to this PC.",
     "windows.connectOnOpen": "Connect when the case opens",
     "windows.connectOnOpenDesc": "Opening the case of your AirPods near this PC connects them here, even when they're connected to another device.",
+    "windows.askConnect": "Ask before connecting",
+    "windows.askConnectDesc": "Windows can connect your AirPods by itself when the case opens. With this on, wair-pods disconnects them until you press “Connect”.",
     "popup.openMain": "Open wair-pods",
     "popup.openMainHint": "Open wair-pods (Ctrl+O)",
     "popup.connectedA11y": "{name} connected. Battery information."

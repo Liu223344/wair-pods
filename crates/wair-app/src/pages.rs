@@ -735,6 +735,7 @@ pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pa
     let startup = prefs.startup;
     let case_popup = prefs.case_popup;
     let connect_on_open = prefs.connect_on_open;
+    let ask = prefs.ask_before_connect;
     let language = i18n::languages()
         .into_iter()
         .find(|l| l.code == prefs.language)
@@ -754,7 +755,13 @@ pub fn windows(pair: Option<&Pair>, prefs: &Prefs, service: &ServiceView, p: &Pa
         }),
         switch_row("connect-on-open", &t("windows.connectOnOpen"), Some(&t("windows.connectOnOpenDesc")), connect_on_open, move |s| {
             s.snap.prefs.connect_on_open = !connect_on_open;
+            s.snap.prefs.ask_before_connect &= connect_on_open;
             command(move |c| c.set_connect_on_open(!connect_on_open));
+        }),
+        switch_row("ask-before-connect", &t("windows.askConnect"), Some(&t("windows.askConnectDesc")), ask, move |s| {
+            s.snap.prefs.ask_before_connect = !ask;
+            s.snap.prefs.connect_on_open &= ask;
+            command(move |c| c.set_ask_before_connect(!ask));
         }),
         choice_row("theme", &t("windows.theme"), &t("windows.themeDesc"), &names(&["windows.themeLight", "windows.themeDark", "windows.themeAuto"]),
             THEMES.iter().position(|&th| th == prefs.theme).or(Some(2)), pick_theme),

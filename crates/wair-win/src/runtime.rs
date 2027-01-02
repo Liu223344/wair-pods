@@ -154,11 +154,12 @@ impl Parts {
         self.moved();
     }
 
-    fn manual_signal(self: &Arc<Self>, address: u64, signal: Signal, auto: bool) {
+    /// `ask`: the user wants to press Connect; otherwise Windows' own link is left alone.
+    fn manual_signal(self: &Arc<Self>, address: u64, signal: Signal, ask: bool) {
         let Some(manager) = self.manager() else { return };
         {
             let mut c = lock(&self.connects);
-            if auto {
+            if !ask {
                 c.lids.remove(&address);
                 return;
             }
@@ -306,8 +307,8 @@ impl Runtime {
         let manager = Arc::new(ConnectionManager::start(profile.clone(), platform(windows), timings, move |e| {
             match &e {
                 ManagerEvent::LinkChanged(a, up) => {
-                    let auto = settings.lock().settings.ui.connect_on_case_open == Some(true);
-                    p.manual_signal(*a, Signal::Link(*up), auto);
+                    let ask = settings.lock().settings.ui.asks_before_connect();
+                    p.manual_signal(*a, Signal::Link(*up), ask);
                     if let Some(n) = p.nearby() {
                         n.link_changed(*a, *up);
                     }
@@ -335,13 +336,13 @@ impl Runtime {
         let nearby = Arc::new(Nearby::start(host, timings, move |e| {
             match &e {
                 NearbyEvent::CaseUpdated(adv) => {
-                    let auto = settings.lock().settings.ui.connect_on_case_open == Some(true);
-                    p.manual_signal(adv.address, Signal::Lid(adv.lid_open && adv.bud_in_case), auto);
+                    let ask = settings.lock().settings.ui.asks_before_connect();
+                    p.manual_signal(adv.address, Signal::Lid(adv.lid_open && adv.bud_in_case), ask);
                 }
                 NearbyEvent::CaseOpened(a) => {
                     p.case_opened(*a);
-                    let auto = settings.lock().settings.ui.connect_on_case_open == Some(true);
-                    if auto && let Some(m) = p.manager() { m.on_case_opened(*a); }
+                    let ask = settings.lock().settings.ui.asks_before_connect();
+                    if !ask && let Some(m) = p.manager() { m.on_case_opened(*a); }
                 }
                 _ => {}
             }

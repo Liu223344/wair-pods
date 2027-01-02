@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Två av dina AirPods finns i närheten.",
     "popup.multiSubThree": "Tre av dina AirPods finns i närheten.",
     "popup.multiSubOther": "{count} av dina AirPods finns i närheten.",
+    "popup.wearRequired": "Sätt på dig dina AirPods",
     "popup.connected": "Ansluten",
     "popup.failedTitle": "Kunde inte ansluta",
     "popup.failedBody": "Se till att dina AirPods är nära datorn och försök igen.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "Popup för AirPods-etuiet",
     "windows.casePopupDesc": "Visa batteriinformation när du öppnar etuiet till AirPods som redan är anslutna till den här datorn.",
     "windows.connectOnOpen": "Anslut när etuiet öppnas",
-    "windows.connectOnOpenDesc": "När du öppnar etuiet till dina AirPods nära den här datorn ansluts de hit, även om de är anslutna till en annan enhet."
+    "windows.connectOnOpenDesc": "När du öppnar etuiet till dina AirPods nära den här datorn ansluts de hit, även om de är anslutna till en annan enhet.",
+    "windows.askConnect": "Fråga före anslutning",
+    "windows.askConnectDesc": "Windows kan ansluta dina AirPods på egen hand när etuiet öppnas. När det här är på kopplar wair-pods från dem tills du trycker på “Anslut”."
   }
 }

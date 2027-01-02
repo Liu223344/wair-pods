@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Lähellä on kahdet AirPods-kuulokkeesi.",
     "popup.multiSubThree": "Lähellä on kolmet AirPods-kuulokkeesi.",
     "popup.multiSubOther": "AirPods-kuulokkeitasi lähellä: {count}.",
+    "popup.wearRequired": "Laita AirPodsit korviin",
     "popup.connected": "Yhdistetty",
     "popup.failedTitle": "Yhdistäminen epäonnistui",
     "popup.failedBody": "Varmista, että AirPods-kuulokkeet ovat lähellä tietokonetta, ja yritä uudelleen.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods-kotelon ponnahdusikkuna",
     "windows.casePopupDesc": "Näytä akun tiedot, kun avaat tähän tietokoneeseen jo yhdistettyjen AirPods-kuulokkeiden kotelon.",
     "windows.connectOnOpen": "Yhdistä, kun kotelo avataan",
-    "windows.connectOnOpenDesc": "Kun avaat AirPods-kuulokkeiden kotelon tämän tietokoneen lähellä, ne yhdistyvät tähän, vaikka ne olisivat yhdistettyinä toiseen laitteeseen."
+    "windows.connectOnOpenDesc": "Kun avaat AirPods-kuulokkeiden kotelon tämän tietokoneen lähellä, ne yhdistyvät tähän, vaikka ne olisivat yhdistettyinä toiseen laitteeseen.",
+    "windows.askConnect": "Kysy ennen yhdistämistä",
+    "windows.askConnectDesc": "Windows voi yhdistää AirPods-kuulokkeet itse, kun kotelo avataan. Kun tämä on käytössä, wair-pods katkaisee yhteyden, kunnes painat “Yhdistä”."
   }
 }

@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "Жақын жерде AirPods құлаққаптарыңыздың екі жұбы бар.",
     "popup.multiSubThree": "Жақын жерде AirPods құлаққаптарыңыздың үш жұбы бар.",
     "popup.multiSubOther": "Жақын жерде AirPods құлаққаптарыңыздың {count} жұбы бар.",
+    "popup.wearRequired": "AirPods құлаққаптарын тағыңыз",
     "popup.connected": "Қосылды",
     "popup.failedTitle": "Қосылу мүмкін болмады",
     "popup.failedBody": "AirPods құлаққаптары компьютерге жақын тұрғанын тексеріп, қайталап көріңіз.",
@@ -379,6 +380,8 @@
     "windows.casePopup": "AirPods қорабының қалқымалы терезесі",
     "windows.casePopupDesc": "Осы компьютерге қосылған AirPods қорабын ашқанда батарея туралы ақпаратты көрсету.",
     "windows.connectOnOpen": "Қорап ашылғанда қосылу",
-    "windows.connectOnOpenDesc": "AirPods қорабын осы компьютердің жанында ашсаңыз, олар басқа құрылғыға қосылып тұрса да, осы жерге қосылады."
+    "windows.connectOnOpenDesc": "AirPods қорабын осы компьютердің жанында ашсаңыз, олар басқа құрылғыға қосылып тұрса да, осы жерге қосылады.",
+    "windows.askConnect": "Қосу алдында сұрау",
+    "windows.askConnectDesc": "Қорап ашылғанда Windows AirPods құлаққаптарын өзі қоса алады. Бұл қосулы болса, “Қосылу” түймесін басқанша wair-pods оларды ажыратады."
   }
 }

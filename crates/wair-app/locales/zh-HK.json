@@ -349,7 +349,7 @@
     "toast.action.reconnect": "重新連接",
     "toast.action.tryAgain": "再試一次",
     "toast.action.openSettings": "開啟設定",
-    "tray.open": "設定",
+    "tray.open": "開啟 wair-pods",
     "tray.startup": "隨 Windows 啟動",
     "tray.quit": "結束 wair-pods",
     "popup.connect": "連接",
@@ -380,6 +380,8 @@
     "windows.casePopup": "AirPods 充電盒彈出視窗",
     "windows.casePopupDesc": "打開已連接至這部電腦的 AirPods 充電盒時，顯示電量資料。",
     "windows.connectOnOpen": "打開充電盒時連接",
-    "windows.connectOnOpenDesc": "在這部電腦附近打開 AirPods 充電盒，即使它們已連接其他裝置，也會連接到這裡。"
+    "windows.connectOnOpenDesc": "在這部電腦附近打開 AirPods 充電盒，即使它們已連接其他裝置，也會連接到這裡。",
+    "windows.askConnect": "連接前詢問",
+    "windows.askConnectDesc": "打開充電盒時，Windows 可能會自動連接 AirPods。開啟後，wair-pods 會中斷連接，直至你按下「連接」。"
   }
 }

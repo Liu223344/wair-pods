@@ -361,6 +361,7 @@
     "popup.multiSubTwo": "มี AirPods ของคุณสองคู่อยู่ใกล้ๆ",
     "popup.multiSubThree": "มี AirPods ของคุณสามคู่อยู่ใกล้ๆ",
     "popup.multiSubOther": "มี AirPods ของคุณ {count} คู่อยู่ใกล้ๆ",
+    "popup.wearRequired": "สวม AirPods ของคุณ",
     "popup.connected": "เชื่อมต่อแล้ว",
     "popup.failedTitle": "เชื่อมต่อไม่สำเร็จ",
     "popup.failedBody": "ตรวจสอบให้แน่ใจว่า AirPods อยู่ใกล้พีซี แล้วลองอีกครั้ง",
@@ -379,6 +380,8 @@
     "windows.casePopup": "ป๊อปอัปเคส AirPods",
     "windows.casePopupDesc": "แสดงข้อมูลแบตเตอรี่เมื่อเปิดเคส AirPods ที่เชื่อมต่อกับพีซีเครื่องนี้อยู่แล้ว",
     "windows.connectOnOpen": "เชื่อมต่อเมื่อเปิดเคส",
-    "windows.connectOnOpenDesc": "เมื่อเปิดเคส AirPods ใกล้พีซีเครื่องนี้ AirPods จะเชื่อมต่อกับเครื่องนี้ แม้จะเชื่อมต่อกับอุปกรณ์อื่นอยู่ก็ตาม"
+    "windows.connectOnOpenDesc": "เมื่อเปิดเคส AirPods ใกล้พีซีเครื่องนี้ AirPods จะเชื่อมต่อกับเครื่องนี้ แม้จะเชื่อมต่อกับอุปกรณ์อื่นอยู่ก็ตาม",
+    "windows.askConnect": "ถามก่อนเชื่อมต่อ",
+    "windows.askConnectDesc": "Windows อาจเชื่อมต่อ AirPods เองเมื่อเปิดเคส หากเปิดตัวเลือกนี้ wair-pods จะยกเลิกการเชื่อมต่อจนกว่าคุณจะกด “เชื่อมต่อ”"
   }
 }

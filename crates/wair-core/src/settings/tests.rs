@@ -86,6 +86,19 @@ fn the_heart_rate_switch_round_trips() {
 }
 
 #[test]
+fn asking_before_connect_is_opt_in_and_yields_to_connecting_on_open() {
+    let (mut s, _) = parse("{}");
+    assert!(!s.ui.asks_before_connect());
+    assert!(!s.to_json().contains("askBeforeConnect"), "absent until set, as in the C# app's files");
+    s.ui.ask_before_connect = Some(true);
+    let (back, warnings) = parse(&s.to_json());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(back.ui.asks_before_connect());
+    s.ui.connect_on_case_open = Some(true);
+    assert!(!s.ui.asks_before_connect());
+}
+
+#[test]
 fn empty_file_is_all_defaults() {
     let (s, warnings) = parse("{}");
     assert!(warnings.is_empty(), "{warnings:?}");
