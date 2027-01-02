@@ -62,6 +62,7 @@ pub enum Connected {
 #[derive(Default)]
 struct ManualLid {
     open: Option<Instant>,
+    consumed: bool,
     unsolicited: Option<Instant>,
 }
 
@@ -74,11 +75,13 @@ impl ManualLid {
             Signal::Link(true) if !requested => { self.unsolicited.get_or_insert(now); }
             Signal::Link(true) => self.unsolicited = None,
             Signal::Lid(true) => { self.open.get_or_insert(now); }
-            Signal::Lid(false) => self.open = None,
+            Signal::Lid(false) => { self.open = None; self.consumed = false; }
         }
         if requested { self.unsolicited = None; }
         let recent = |t| now.saturating_duration_since(t) < Duration::from_secs(5);
-        if self.open.is_some_and(recent) && self.unsolicited.is_some_and(recent) {
+        if !self.consumed && self.open.is_some_and(recent) && self.unsolicited.is_some_and(recent) {
+            // Consume this lid opening. A quick Windows reconnect must not loop.
+            self.consumed = true;
             self.unsolicited = None;
             return true;
         }
@@ -557,6 +560,17 @@ mod tests {
             assert!(!guard.observe(first, now, false));
             assert!(guard.observe(second, now + Duration::from_millis(300), false));
             assert!(!guard.observe(Signal::Lid(true), now + Duration::from_secs(1), false));
+        }
+    }
+
+    #[test]
+    fn same_lid_cannot_drop_a_reconnected_link_twice() {
+        let now = Instant::now();
+        let mut guard = ManualLid::default();
+        assert!(!guard.observe(Signal::Lid(true), now, false));
+        assert!(guard.observe(Signal::Link(true), now, false));
+        for signal in [Signal::Link(false), Signal::Link(true), Signal::Lid(true)] {
+            assert!(!guard.observe(signal, now + Duration::from_secs(1), false));
         }
     }
 
