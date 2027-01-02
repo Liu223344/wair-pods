@@ -35,6 +35,8 @@ struct World {
     /// A granted disconnect drops the link.
     disconnect_drops_link: bool,
     disconnects: Vec<u64>,
+    device_drops_link: bool,
+    device_disconnects: Vec<u64>,
     hands_free: Vec<(u64, bool)>,
     /// Pairs whose Hands-Free is on in Windows.
     hands_free_on: HashSet<u64>,
@@ -103,6 +105,18 @@ impl Platform for FakeWindows {
         if refuse {
             return Err(io::Error::other("refused"));
         }
+        if drops {
+            self.set_up(a, false);
+        }
+        Ok(())
+    }
+
+    fn disconnect_device(&self, a: u64) -> io::Result<()> {
+        let drops = {
+            let mut w = self.w();
+            w.device_disconnects.push(a);
+            w.device_drops_link
+        };
         if drops {
             self.set_up(a, false);
         }
@@ -313,6 +327,7 @@ fn disconnect_drops_the_link_and_holds_the_pair_back() {
     });
     rig.wait_attached(PRO);
     assert!(rig.manager.disconnect());
+    assert!(rig.windows.w().device_disconnects.is_empty());
     assert_eq!(rig.attached(), None);
     assert_eq!(rig.windows.w().disconnects, [PRO]);
     // The link went down, which also ends the hold.
@@ -323,18 +338,30 @@ fn disconnect_drops_the_link_and_holds_the_pair_back() {
 }
 
 #[test]
-fn a_link_that_stays_up_keeps_the_pair_held_back_until_connect() {
+fn disconnect_targets_the_device_if_audio_does_not_drop_the_link() {
+    for refuse_audio in [false, true] {
+        let rig = Rig::start(|w, _| {
+            w.add(PRO, true, PRO_PID);
+            w.w().refuse_disconnect = refuse_audio;
+            w.w().device_drops_link = true;
+        });
+        rig.wait_attached(PRO);
+        assert!(rig.manager.disconnect_link(PRO));
+        assert_eq!(rig.windows.w().disconnects, [PRO]);
+        assert_eq!(rig.windows.w().device_disconnects, [PRO]);
+        assert!(!rig.windows.is_up(PRO));
+    }
+}
+
+#[test]
+fn accepted_disconnect_is_not_success_while_the_link_is_up() {
     let rig = Rig::start(|w, _| w.add(PRO, true, PRO_PID));
     rig.wait_attached(PRO);
-    // Windows accepts but keeps the link (buds in a closed case): two requests.
-    assert!(rig.manager.disconnect());
-    assert_eq!(rig.windows.w().disconnects, [PRO, PRO]);
-    assert_eq!(rig.idle(PRO), IdleReason::UserDisconnected);
-    thread::sleep(Duration::from_millis(50));
-    assert_eq!(rig.attached(), None);
-    // Opening the case lets it attach again.
-    rig.manager.on_case_opened(PRO);
+    assert!(!rig.manager.disconnect());
+    assert_eq!(rig.windows.w().device_disconnects, [PRO]);
+    assert_eq!(rig.windows.w().rechecks, [PRO, PRO]);
     rig.wait_attached(PRO);
+    assert_eq!(rig.idle(PRO), IdleReason::None);
 }
 
 #[test]
