@@ -440,7 +440,9 @@ impl WinUsbDevice {
         (if ok != 0 { 0 } else { last_error() }, got)
     }
 
-    /// USB/IP speed of the device (1 low, 2 full, 3 high), as WinUSB reports it; full speed if unknown.
+    /// USB/IP speed of the device (2 full, 3 high), clamping WinUSB's `1` (low speed) up to
+    /// full speed so Bluetooth adapters on controllers that misreport low speed still get
+    /// proper bulk/isochronous scheduling in usbip-win2.
     pub(crate) fn speed(&self) -> u32 {
         let mut speed = 0u8;
         let mut length = 1u32;
@@ -453,7 +455,7 @@ impl WinUsbDevice {
                 (&raw mut speed).cast(),
             )
         };
-        if ok != 0 && (1..=3).contains(&speed) {
+        if ok != 0 && (2..=3).contains(&speed) {
             u32::from(speed)
         } else {
             2
